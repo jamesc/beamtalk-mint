@@ -443,8 +443,14 @@ TestCase subclass: MintHTTP2Test
     self assert: (first at: 1) equals: #rstStream
     self assert: (first at: 2) equals: other
     self assert: (first at: 3) equals: 6
-    third := Result tryDo: [self.srv pollFrame]
+    // No third frame: the server's own `recv: 5000` times out. Outwait it
+    // with a longer call timeout, or the default 5000ms `.` timeout races
+    // it and a lost race hands back `Result ok: (Result error: #timeout)`.
+    patient := self.srv withTimeout: 10000
+    third := patient pollFrame
+    patient stop
     self assert: third isError
+    self assert: third error equals: #timeout
     live2 close
 
   testPushPromiseDies =>
