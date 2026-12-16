@@ -6,13 +6,11 @@
 sealed typed Value subclass: MintTlsSocket
   field: handle :: Object | Nil = nil
 
-  class connect: ip :: Dynamic port: port :: Integer opts: opts :: List(Object) timeout: ms :: Integer -> Result(MintTlsSocket, Object) =>
-    raw := MintHTTP1
-      bare: ((Erlang ssl)
-        connect: ip
-        port: port
-        tlsoptions: opts
-        timeout: ms)
+  class connect: ip :: Dynamic
+    port: port :: Integer
+    opts: opts :: List(Object)
+    timeout: ms :: Integer -> Result(MintTlsSocket, Object) =>
+    raw := MintHTTP1 bare: ((Erlang ssl) connect: ip port: port tlsoptions: opts timeout: ms)
     raw isError ifTrue: [^Result error: raw error]
     Result ok: (MintTlsSocket handle: raw value)
 
@@ -20,11 +18,7 @@ sealed typed Value subclass: MintTlsSocket
     MintHTTP1 bare: ((Erlang ssl) send: self handle with: bytes)
 
   recv: ms :: Integer -> Result(Binary, Object) =>
-    raw := MintHTTP1
-      bare: ((Erlang ssl)
-        recv: self handle
-        with: 0
-        with: ms)
+    raw := MintHTTP1 bare: ((Erlang ssl) recv: self handle with: 0 with: ms)
     raw isError ifTrue: [^Result error: raw error]
     Result ok: raw value
 

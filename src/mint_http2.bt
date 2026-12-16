@@ -94,14 +94,13 @@ sealed typed Value subclass: MintHTTP2
   /// Open a prior-knowledge cleartext (`h2c`) connection. Answers
   /// `Result ok:` with the handshaked connection.
   class connect: host :: String port: port :: Integer -> Result(MintHTTP2, Object) =>
-    self
-      connect: host
-      port: port
-      options: (Dictionary new)
+    self connect: host port: port options: (Dictionary new)
 
   /// Open a prior-knowledge cleartext connection with options
   /// (`#timeout` in milliseconds).
-  class connect: host :: String port: port :: Integer options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP2, Object) =>
+  class connect: host :: String
+    port: port :: Integer
+    options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP2, Object) =>
     timeout := MintHTTP1 timeoutOf: opts
     ip := MintHTTP1 resolve: host
     ip isError ifTrue: [^ip]
@@ -127,12 +126,15 @@ sealed typed Value subclass: MintHTTP2
       peerMaxStreams: nil
       encodeTable: (HPACK newTable: 4096)
       decodeTable: (HPACK newTable: 4096)
-      goawayLastId: nil) open: timeout
+      goawayLastId: nil)
+      open: timeout
 
   /// Open a TLS connection negotiating `h2` over ALPN (`#verify`
   /// default `#verify_none`, `#timeout` in milliseconds). A missing or
   /// different negotiated protocol is an error.
-  class connectTls: host :: String port: port :: Integer options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP2, Object) =>
+  class connectTls: host :: String
+    port: port :: Integer
+    options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP2, Object) =>
     timeout := MintHTTP1 timeoutOf: opts
     verify := MintHTTP1 verifyOf: opts
     ip := MintHTTP1 resolve: host
@@ -141,21 +143,10 @@ sealed typed Value subclass: MintHTTP2
     // and SNI omission for IP literals (BT-4551); `#verify_none`
     // stays the default via `verifyOf:`, so behavior is unchanged.
     @expect type
-    rawOpts :: List(Object) := Tls
-      clientOptions: host
-      alpn: #("h2")
-      verify: verify
-    sock := MintTlsSocket
-      connect: ip value
-      port: port
-      opts: rawOpts
-      timeout: timeout
+    rawOpts :: List(Object) := Tls clientOptions: host alpn: #("h2") verify: verify
+    sock := MintTlsSocket connect: ip value port: port opts: rawOpts timeout: timeout
     sock isError ifTrue: [^sock]
-    self
-      connectTlsOn: sock value
-      host: host
-      port: port
-      options: opts
+    self connectTlsOn: sock value host: host port: port options: opts
 
   /// Open a TLS connection over an already-connected socket: the
   /// out-of-tree path for clients that configure their own socket
@@ -163,14 +154,17 @@ sealed typed Value subclass: MintHTTP2
   /// then runs the preface/`SETTINGS` handshake via `open:`. An ALPN
   /// mismatch closes the socket and answers the error, mirroring
   /// `connectTls:`.
-  class connectTlsOn: sock :: MintTlsSocket host: host :: String port: port :: Integer options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP2, Object) =>
+  class connectTlsOn: sock :: MintTlsSocket
+    host: host :: String
+    port: port :: Integer
+    options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP2, Object) =>
     timeout := MintHTTP1 timeoutOf: opts
-    check := MintHTTP2 checkAlpn: (MintHTTP1 bare: ((Erlang ssl) negotiated_protocol: (sock handle)))
-    check isError
-      ifTrue: [
-        sock close
-        ^check
-      ]
+    check := MintHTTP2
+      checkAlpn: (MintHTTP1 bare: ((Erlang ssl) negotiated_protocol: (sock handle)))
+    check isError ifTrue: [
+      sock close
+      ^check
+    ]
     (MintHTTP2
       socket: sock
       transport: #tls
@@ -187,7 +181,8 @@ sealed typed Value subclass: MintHTTP2
       peerMaxStreams: nil
       encodeTable: (HPACK newTable: 4096)
       decodeTable: (HPACK newTable: 4096)
-      goawayLastId: nil) open: timeout
+      goawayLastId: nil)
+      open: timeout
 
   /// The negotiated ALPN protocol must be `h2`: anything else (or none)
   /// is an error, since cleartext fallback cannot apply mid-handshake.
@@ -235,11 +230,10 @@ sealed typed Value subclass: MintHTTP2
     ]
     params :: Dictionary(Symbol, Object) := frame at: 2
     applied := self applyPeerSettings: params
-    applied isError
-      ifTrue: [
-        reason :: String := applied error
-        ^self die: reason code: MintH2Frame protocolError
-      ]
+    applied isError ifTrue: [
+      reason :: String := applied error
+      ^self die: reason code: MintH2Frame protocolError
+    ]
     acked := applied value sendBytes: MintH2Frame settingsAck
     acked isError ifTrue: [^acked]
     Result ok: acked value
@@ -252,11 +246,10 @@ sealed typed Value subclass: MintHTTP2
     sock := self socket
     sock isNil ifTrue: [^Result error: #closed]
     sent := sock send: bytes
-    sent isError
-      ifTrue: [
-        sock close
-        ^Result error: sent error
-      ]
+    sent isError ifTrue: [
+      sock close
+      ^Result error: sent error
+    ]
     Result ok: self
 
   /// Receive available bytes (length 0: whatever has arrived).
@@ -311,7 +304,9 @@ sealed typed Value subclass: MintHTTP2
 
   /// Die on an oversized response header block (see `maxHeaderBlock`).
   dieHeaderBlock -> Tuple =>
-    (self die: "header block too large" code: MintH2Frame protocolError) match: [_ -> {#error, "header block too large"}]
+    (self
+      die: "header block too large"
+      code: MintH2Frame protocolError) match: [_ -> {#error, "header block too large"}]
 
   /// Send a `GOAWAY` with the last sent stream id, ignoring failures
   /// (answers the unchanged connection for chaining).
@@ -335,13 +330,12 @@ sealed typed Value subclass: MintHTTP2
   /// The number of streams that have not completed or reset.
   openCount -> Integer =>
     count := 0
-    self streams keys
-      do: [:sid |
-        entry :: Dictionary(Symbol, Object) := self streams at: sid
-        done :: Boolean := entry at: #done
-        reset :: Boolean := entry at: #reset
-        (done or: [reset]) ifFalse: [count := count + 1]
-      ]
+    self streams keys do: [:sid |
+      entry :: Dictionary(Symbol, Object) := self streams at: sid
+      done :: Boolean := entry at: #done
+      reset :: Boolean := entry at: #reset
+      (done or: [reset]) ifFalse: [count := count + 1]
+    ]
     count
 
   /// Close the socket (best effort, with `GOAWAY`) and answer a closed
@@ -367,7 +361,10 @@ sealed typed Value subclass: MintHTTP2
   ///   `END_STREAM`, not lengths).
   /// - `body` — a String or Binary (empty bodies ride on `HEADERS`
   ///   with `END_STREAM`; the rest streams as `DATA`).
-  request: method :: String target: target :: String headers: headers :: List(String) body: body :: TextOrBytes -> Result(Tuple, Object) =>
+  request: method :: String
+    target: target :: String
+    headers: headers :: List(String)
+    body: body :: TextOrBytes -> Result(Tuple, Object) =>
     self socket isNil ifTrue: [^Result error: #closed]
     self goawayLastId isNil ifFalse: [^Result error: #closed]
     overLimit := self peerMaxStreams match: [
@@ -376,10 +373,7 @@ sealed typed Value subclass: MintHTTP2
     ]
     overLimit ifTrue: [^Result error: #too_many_streams]
     sid := self nextId
-    built := self
-      encodeRequest: method
-      target: target
-      headers: headers
+    built := self encodeRequest: method target: target headers: headers
     built isError ifTrue: [^built]
     {conn, fragment} := built value
     bodyBin := Binary fromIolist: body
@@ -390,7 +384,8 @@ sealed typed Value subclass: MintHTTP2
       maxFrame: conn peerMaxFrame
     sent := conn sendBytes: wire
     sent isError ifTrue: [^sent]
-    live := (sent value withNextId: sid + 2) withStreams: (sent value streams at: sid put: (sent value newStream: bodyBin))
+    live := (sent value withNextId: sid + 2)
+      withStreams: (sent value streams at: sid put: (sent value newStream: bodyBin))
     flushed := live flushStream: sid
     flushed isError ifTrue: [^flushed]
     Result ok: {flushed value, sid}
@@ -401,12 +396,7 @@ sealed typed Value subclass: MintHTTP2
   /// connection.
   ping: payload :: Binary -> Result(MintHTTP2, Object) =>
     payload size =:= 8 ifFalse: [^Result error: "PING payload must be 8 bytes"]
-    self
-      sendBytes: ((MintH2Frame
-        header: 8
-        type: 6
-        flags: 0
-        streamId: 0) concat: payload)
+    self sendBytes: ((MintH2Frame header: 8 type: 6 flags: 0 streamId: 0) concat: payload)
 
   /// Cancel the in-flight stream `ref`: send `RST_STREAM` (code 8,
   /// cancel) and drop its record, so a later `stream:` on `ref`
@@ -442,24 +432,28 @@ sealed typed Value subclass: MintHTTP2
   /// HPACK-encode the pseudo-headers plus user headers, answering
   /// `Result ok:` with `{conn, fragment}` (the connection threads the
   /// updated encoder table).
-  encodeRequest: method :: String target: target :: String headers: headers :: List(String) -> Result(Tuple, Object) =>
+  encodeRequest: method :: String
+    target: target :: String
+    headers: headers :: List(String) -> Result(Tuple, Object) =>
     pairs := self pseudoHeaders: method target: target
     parsed := self userHeaders: headers
     parsed isError ifTrue: [^parsed]
     all := pairs ++ parsed value
     enc := self encodeTable
     enc isNil ifTrue: [^Result error: "no HPACK encoder"]
-    {io, enc2} := HPACK
-      encode: #no_store
-      headers: all
-      table: enc
+    {io, enc2} := HPACK encode: #no_store headers: all table: enc
     Result ok: {(self withEncodeTable: enc2), (Binary fromIolist: io)}
 
   /// The `:method`, `:path`, `:scheme` and `:authority` pairs as
   /// `{name, value}` Binaries.
   pseudoHeaders: method :: String target: target :: String -> List(Tuple) =>
     scheme := self transport =:= #tls ifTrue: ["https"] ifFalse: ["http"]
-    #({(Binary fromIolist: ":method"), (Binary fromIolist: method uppercase)}, {(Binary fromIolist: ":path"), (Binary fromIolist: target)}, {(Binary fromIolist: ":scheme"), (Binary fromIolist: scheme)}, {(Binary fromIolist: ":authority"), (Binary fromIolist: self hostHeader)})
+    #(
+      {(Binary fromIolist: ":method"), (Binary fromIolist: method uppercase)},
+      {(Binary fromIolist: ":path"), (Binary fromIolist: target)},
+      {(Binary fromIolist: ":scheme"), (Binary fromIolist: scheme)},
+      {(Binary fromIolist: ":authority"), (Binary fromIolist: self hostHeader)}
+    )
 
   /// Parse user `"name: value"` lines into `{name, value}` Binary pairs
   /// (names lowercase, values raw).
@@ -469,17 +463,18 @@ sealed typed Value subclass: MintHTTP2
       to: headers size
       do: [:i |
         line := headers at: i
-        (line startsWith: ":") ifTrue: [
-          ^Result error: "pseudo-headers are set by the client"
-        ]
+        (line startsWith: ":") ifTrue: [^Result error: "pseudo-headers are set by the client"]
         parsed := MintHTTP1 parseHeader: (Binary fromIolist: line)
         parsed isError ifTrue: [^parsed]
         header := parsed value
         value := header value
         out := out
-          ++ #({(Binary fromIolist: header name), ((value isKindOf: Binary) ifTrue: [
-            value
-          ] ifFalse: [Binary fromIolist: value])})
+          ++ #(
+            {
+              (Binary fromIolist: header name),
+              ((value isKindOf: Binary) ifTrue: [value] ifFalse: [Binary fromIolist: value])
+            }
+          )
       ]
     Result ok: out
 
@@ -487,29 +482,24 @@ sealed typed Value subclass: MintHTTP2
   hostHeader -> String =>
     host := MintHTTP1 bracketHost: self host
     default := self transport =:= #tls ifTrue: [443] ifFalse: [80]
-    self port =:= default ifTrue: [
-      ^host
-    ] ifFalse: [^host ++ ":" ++ self port printString]
+    self port =:= default ifTrue: [^host] ifFalse: [^host ++ ":" ++ self port printString]
 
   /// Send as much of the stream's pending body as the connection and
   /// stream windows allow (capped at the peer's max frame size),
   /// closing the stream with `END_STREAM` when the last byte goes out.
   /// Answers `Result ok:` with the connection.
   flushStream: sid :: Integer -> Result(MintHTTP2, Object) =>
-    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [
-      ^Result ok: self
-    ]
+    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^Result ok: self]
     reset :: Boolean := stream at: #reset
     reset ifTrue: [^Result ok: self]
     pending :: Binary := stream at: #pending
-    pending size =:= 0
-      ifTrue: [
-        sentFlag :: Boolean := stream at: #endStreamSent
-        sentFlag ifTrue: [^Result ok: self]
-        sent := self sendBytes: (MintH2Frame dataEnd: sid)
-        sent isError ifTrue: [^sent]
-        ^Result ok: (sent value withStream: sid put: (stream at: #endStreamSent put: true))
-      ]
+    pending size =:= 0 ifTrue: [
+      sentFlag :: Boolean := stream at: #endStreamSent
+      sentFlag ifTrue: [^Result ok: self]
+      sent := self sendBytes: (MintH2Frame dataEnd: sid)
+      sent isError ifTrue: [^sent]
+      ^Result ok: (sent value withStream: sid put: (stream at: #endStreamSent put: true))
+    ]
     sendWindow :: Integer := stream at: #sendWindow
     room := self connSendWindow
     sendWindow < room ifTrue: [room := sendWindow]
@@ -517,11 +507,7 @@ sealed typed Value subclass: MintHTTP2
     pending size < room ifTrue: [room := pending size]
     room <= 0 ifTrue: [^Result ok: self]
     chunk := pending part: 0 size: room
-    sent := self
-      sendBytes: (MintH2Frame
-        datas: sid
-        bytes: chunk
-        maxFrame: self peerMaxFrame)
+    sent := self sendBytes: (MintH2Frame datas: sid bytes: chunk maxFrame: self peerMaxFrame)
     sent isError ifTrue: [^sent]
     moved := sent value
     rest := pending part: room size: (pending size - room)
@@ -529,12 +515,11 @@ sealed typed Value subclass: MintHTTP2
     updated := (stream at: #pending put: rest) at: #endStreamSent put: restEmpty
     updated := updated at: #sendWindow put: sendWindow - room
     conn := (moved withConnSendWindow: moved connSendWindow - room) withStream: sid put: updated
-    restEmpty
-      ifTrue: [
-        ended := conn sendBytes: (MintH2Frame dataEnd: sid)
-        ended isError ifTrue: [^ended]
-        ^Result ok: ended value
-      ]
+    restEmpty ifTrue: [
+      ended := conn sendBytes: (MintH2Frame dataEnd: sid)
+      ended isError ifTrue: [^ended]
+      ^Result ok: ended value
+    ]
     Result ok: conn
 
   /// Send every pending body that fits (after a connection-level
@@ -557,10 +542,9 @@ sealed typed Value subclass: MintHTTP2
     remaining := self streams
     (remaining at: sid ifAbsent: [nil]) isNil ifTrue: [^self]
     kept :: Dictionary(Integer, Object) := #{}
-    remaining keys
-      do: [:each |
-        each =:= sid ifFalse: [kept := kept at: each put: (remaining at: each)]
-      ]
+    remaining keys do: [:each |
+      each =:= sid ifFalse: [kept := kept at: each put: (remaining at: each)]
+    ]
     self withStreams: kept
 
   // ===== Stream =====
@@ -575,20 +559,17 @@ sealed typed Value subclass: MintHTTP2
   /// `{#reset, code}`; an unknown reference answers `#unknown_ref`;
   /// a stream the peer's `GOAWAY` rules out answers `#closed`.
   stream: ref :: Integer timeout: ms :: Integer -> Result(Tuple, Object) =>
-    stream :: Dictionary(Symbol, Object) := self streams at: ref ifAbsent: [
-      ^Result error: #unknown_ref
-    ]
+    stream :: Dictionary(Symbol, Object) := self streams
+      at: ref
+      ifAbsent: [^Result error: #unknown_ref]
     done :: Boolean := stream at: #done
-    done ifTrue: [
-      ^Result ok: {(self withoutStream: ref), (self partsFor: ref stream: stream)}
-    ]
+    done ifTrue: [^Result ok: {(self withoutStream: ref), (self partsFor: ref stream: stream)}]
     (self goawayRefuses: ref) ifTrue: [^Result error: #closed]
     reset :: Boolean := stream at: #reset
-    reset
-      ifTrue: [
-        code :: Integer := stream at: #resetCode
-        ^Result error: {#reset, code}
-      ]
+    reset ifTrue: [
+      code :: Integer := stream at: #resetCode
+      ^Result error: {#reset, code}
+    ]
     self pump: ref ms: ms
 
   /// Whether a received `GOAWAY` rules out any response on `ref`: the
@@ -636,12 +617,11 @@ sealed typed Value subclass: MintHTTP2
   handleSettings: frame :: Tuple -> Tuple =>
     params :: Dictionary(Symbol, Object) := frame at: 2
     applied := self applyPeerSettings: params
-    applied isError
-      ifTrue: [
-        reason :: String := applied error
-        died := self die: reason code: MintH2Frame protocolError
-        ^{#error, died error}
-      ]
+    applied isError ifTrue: [
+      reason :: String := applied error
+      died := self die: reason code: MintH2Frame protocolError
+      ^{#error, died error}
+    ]
     acked := applied value sendBytes: MintH2Frame settingsAck
     acked isError ifTrue: [^{#error, acked error}]
     {#continue, acked value}
@@ -659,7 +639,8 @@ sealed typed Value subclass: MintHTTP2
     conn := self
     tableSize := params at: #header_table_size ifAbsent: [nil]
     tableSize match: [
-      v :: Integer -> conn := conn withEncodeTable: (HPACK resize: conn checkedEncodeTable newMax: v);
+      v :: Integer -> conn := conn
+        withEncodeTable: (HPACK resize: conn checkedEncodeTable newMax: v);
       _ -> nil
     ]
     oldWindow := conn peerInitWindow
@@ -688,20 +669,18 @@ sealed typed Value subclass: MintHTTP2
   /// connection error of type `FLOW_CONTROL_ERROR`.
   rescale: delta :: Integer -> Result(MintHTTP2, Object) =>
     over := false
-    self streams keys
-      do: [:sid |
-        entry :: Dictionary(Symbol, Object) := self streams at: sid
-        window :: Integer := entry at: #sendWindow
-        window + delta > 2147483647 ifTrue: [over := true]
-      ]
+    self streams keys do: [:sid |
+      entry :: Dictionary(Symbol, Object) := self streams at: sid
+      window :: Integer := entry at: #sendWindow
+      window + delta > 2147483647 ifTrue: [over := true]
+    ]
     over ifTrue: [^Result error: "Invalid window_size"]
     scaled := self
-    self streams keys
-      do: [:sid |
-        entry :: Dictionary(Symbol, Object) := scaled streams at: sid
-        window :: Integer := entry at: #sendWindow
-        scaled := scaled withStream: sid put: (entry at: #sendWindow put: window + delta)
-      ]
+    self streams keys do: [:sid |
+      entry :: Dictionary(Symbol, Object) := scaled streams at: sid
+      window :: Integer := entry at: #sendWindow
+      scaled := scaled withStream: sid put: (entry at: #sendWindow put: window + delta)
+    ]
     Result ok: scaled
 
   /// The encoder table, falling back to a fresh default (connections
@@ -732,23 +711,27 @@ sealed typed Value subclass: MintHTTP2
     sid =:= 0
       ifTrue: [
         grown := self connSendWindow + inc
-        grown > 2147483647
-          ifTrue: [
-            ^(self die: "flow-control window exceeded" code: MintH2Frame flowControlError) match: [_ -> {#error, "flow-control window exceeded"}]
+        grown > 2147483647 ifTrue: [
+          ^(self
+            die: "flow-control window exceeded"
+            code: MintH2Frame flowControlError) match: [
+            _ -> {#error, "flow-control window exceeded"}
           ]
+        ]
         flushed := (self withConnSendWindow: grown) flushAll
         flushed isError ifTrue: [^{#error, flushed error}]
         ^{#continue, flushed value}
       ]
       ifFalse: [
-        stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [
-          ^{#continue, self}
-        ]
+        stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^{#continue, self}]
         window :: Integer := stream at: #sendWindow
-        window + inc > 2147483647
-          ifTrue: [
-            ^(self die: "flow-control window exceeded" code: MintH2Frame flowControlError) match: [_ -> {#error, "flow-control window exceeded"}]
+        window + inc > 2147483647 ifTrue: [
+          ^(self
+            die: "flow-control window exceeded"
+            code: MintH2Frame flowControlError) match: [
+            _ -> {#error, "flow-control window exceeded"}
           ]
+        ]
         grown := self withStream: sid put: (stream at: #sendWindow put: window + inc)
         flushed := grown flushStream: sid
         flushed isError ifTrue: [^{#error, flushed error}]
@@ -767,26 +750,20 @@ sealed typed Value subclass: MintHTTP2
     endStream :: Boolean := frame at: 3
     endHeaders :: Boolean := frame at: 4
     frag :: Binary := frame at: 5
-    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [
-      ^{#continue, self}
-    ]
+    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^{#continue, self}]
     reset :: Boolean := stream at: #reset
     reset ifTrue: [^{#continue, self}]
     done :: Boolean := stream at: #done
     done ifTrue: [^{#continue, self}]
-    (stream at: #frag) isNil
-      ifFalse: [
-        ^(self die: "HEADERS while header block continues" code: MintH2Frame protocolError) match: [_ -> {#error, "HEADERS while header block continues"}]
+    (stream at: #frag) isNil ifFalse: [
+      ^(self
+        die: "HEADERS while header block continues"
+        code: MintH2Frame protocolError) match: [
+        _ -> {#error, "HEADERS while header block continues"}
       ]
+    ]
     endHeaders
-      ifTrue: [
-        ^self
-          decodeHeaders: frag
-          stream: stream
-          sid: sid
-          endStream: endStream
-          for: ref
-      ]
+      ifTrue: [^self decodeHeaders: frag stream: stream sid: sid endStream: endStream for: ref]
       ifFalse: [
         frag size > MintHTTP2 maxHeaderBlock ifTrue: [^self dieHeaderBlock]
         ^{#continue, (self withStream: sid put: (stream at: #frag put: {frag, endStream}))}
@@ -797,18 +774,17 @@ sealed typed Value subclass: MintHTTP2
     sid :: Integer := frame at: 2
     endHeaders :: Boolean := frame at: 3
     frag :: Binary := frame at: 4
-    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [
-      ^{#continue, self}
-    ]
+    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^{#continue, self}]
     reset :: Boolean := stream at: #reset
     reset ifTrue: [^{#continue, self}]
     done :: Boolean := stream at: #done
     done ifTrue: [^{#continue, self}]
     buffered := stream at: #frag
-    buffered isNil
-      ifTrue: [
-        ^(self die: "CONTINUATION without header block" code: MintH2Frame protocolError) match: [_ -> {#error, "CONTINUATION without header block"}]
-      ]
+    buffered isNil ifTrue: [
+      ^(self
+        die: "CONTINUATION without header block"
+        code: MintH2Frame protocolError) match: [_ -> {#error, "CONTINUATION without header block"}]
+    ]
     pair :: Tuple := buffered
     prior :: Binary := pair at: 1
     pendingEs :: Boolean := pair at: 2
@@ -823,74 +799,60 @@ sealed typed Value subclass: MintHTTP2
           endStream: pendingEs
           for: ref
       ]
-      ifFalse: [
-        ^{#continue, (self withStream: sid put: (stream at: #frag put: {full, pendingEs}))}
-      ]
+      ifFalse: [^{#continue, (self withStream: sid put: (stream at: #frag put: {full, pendingEs}))}]
 
   /// HPACK-decode a complete header block into the stream, marking it
   /// done when `END_STREAM` rode along. A `1xx` block is interim (it
   /// supersedes nothing and completes nothing — `101` is rejected);
   /// trailers (a block past a final one) are decoded and discarded.
-  decodeHeaders: frag :: Binary stream: current :: Dictionary(Symbol, Object) sid: sid :: Integer endStream: endStream :: Boolean for: ref :: Integer -> Tuple =>
+  decodeHeaders: frag :: Binary
+    stream: current :: Dictionary(Symbol, Object)
+    sid: sid :: Integer
+    endStream: endStream :: Boolean
+    for: ref :: Integer -> Tuple =>
     rawDec := self decodeTable
-    rawDec isNil
-      ifTrue: [
-        ^(self die: "no HPACK decoder" code: MintH2Frame compressionError) match: [_ -> {#error, "no HPACK decoder"}]
-      ]
+    rawDec isNil ifTrue: [
+      ^(self
+        die: "no HPACK decoder"
+        code: MintH2Frame compressionError) match: [_ -> {#error, "no HPACK decoder"}]
+    ]
     decoded := HPACK decode: frag table: rawDec
-    (decoded at: 1) =:= #error
-      ifTrue: [
-        ^(self die: "HPACK decode failed" code: MintH2Frame compressionError) match: [_ -> {#error, "HPACK decode failed"}]
-      ]
+    (decoded at: 1) =:= #error ifTrue: [
+      ^(self
+        die: "HPACK decode failed"
+        code: MintH2Frame compressionError) match: [_ -> {#error, "HPACK decode failed"}]
+    ]
     pairs :: List(Tuple) := decoded at: 2
     table2 :: HPACKTable := decoded at: 3
     conn := self withDecodeTable: table2
     stored :: Integer | Nil := current at: #status
     fresh := (current at: #headers) isNil or: [conn interimStatus: stored]
-    fresh
-      ifFalse: [
-        ended := conn withStream: sid put: ((current at: #frag put: nil) at: #done put: endStream)
-        doneStream :: Dictionary(Symbol, Object) := ended streams at: sid
-        endStream
-          ifTrue: [
-            ^ended
-              collectDone: sid
-              stream: doneStream
-              for: ref
-          ]
-        ^{#continue, ended}
-      ]
+    fresh ifFalse: [
+      ended := conn withStream: sid put: ((current at: #frag put: nil) at: #done put: endStream)
+      doneStream :: Dictionary(Symbol, Object) := ended streams at: sid
+      endStream ifTrue: [^ended collectDone: sid stream: doneStream for: ref]
+      ^{#continue, ended}
+    ]
     split := conn splitResponse: pairs
-    (split at: 1) =:= #error
-      ifTrue: [
-        reason :: String := split at: 2
-        died := conn die: reason code: MintH2Frame protocolError
-        ^{#error, died error}
-      ]
+    (split at: 1) =:= #error ifTrue: [
+      reason :: String := split at: 2
+      died := conn die: reason code: MintH2Frame protocolError
+      ^{#error, died error}
+    ]
     {_, status, headList} := split
-    (status >= 100 and: [status < 200])
-      ifTrue: [
-        status =:= 101
-          ifTrue: [
-            died101 := conn die: "101 switching protocols unsupported" code: MintH2Frame protocolError
-            ^{#error, died101 error}
-          ]
-        interim := ((current at: #frag put: nil) at: #headers put: headList) at: #status put: status
-        ^{#continue, (conn withStream: sid put: interim)}
+    (status >= 100 and: [status < 200]) ifTrue: [
+      status =:= 101 ifTrue: [
+        died101 := conn die: "101 switching protocols unsupported" code: MintH2Frame protocolError
+        ^{#error, died101 error}
       ]
+      interim := ((current at: #frag put: nil) at: #headers put: headList) at: #status put: status
+      ^{#continue, (conn withStream: sid put: interim)}
+    ]
     updated := ((current at: #frag put: nil) at: #headers put: headList) at: #status put: status
-    updated := endStream ifTrue: [
-      (updated at: #done put: true)
-    ] ifFalse: [updated]
+    updated := endStream ifTrue: [(updated at: #done put: true)] ifFalse: [updated]
     ended := conn withStream: sid put: updated
     doneStream :: Dictionary(Symbol, Object) := ended streams at: sid
-    endStream
-      ifTrue: [
-        ^ended
-          collectDone: sid
-          stream: doneStream
-          for: ref
-      ]
+    endStream ifTrue: [^ended collectDone: sid stream: doneStream for: ref]
     {#continue, ended}
 
   /// Whether a stored response status is interim (`1xx`): a later
@@ -915,12 +877,11 @@ sealed typed Value subclass: MintHTTP2
         text := name asStringUnchecked
         (text startsWith: ":")
           ifTrue: [
-            text =:= ":status"
-              ifTrue: [
-                parsed := MintHTTP1 parseDecimal: value asStringUnchecked
-                parsed isError ifTrue: [^{#error, "bad :status"}]
-                status := parsed value
-              ]
+            text =:= ":status" ifTrue: [
+              parsed := MintHTTP1 parseDecimal: value asStringUnchecked
+              parsed isError ifTrue: [^{#error, "bad :status"}]
+              status := parsed value
+            ]
           ]
           ifFalse: [
             out := out
@@ -938,25 +899,29 @@ sealed typed Value subclass: MintHTTP2
     sid :: Integer := frame at: 2
     endStream :: Boolean := frame at: 3
     bytes :: Binary := frame at: 4
-    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [
-      ^{#continue, self}
-    ]
+    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^{#continue, self}]
     reset :: Boolean := stream at: #reset
     reset ifTrue: [^{#continue, self}]
     done :: Boolean := stream at: #done
     done ifTrue: [^{#continue, self}]
-    (stream at: #headers) isNil
-      ifTrue: [
-        ^(self die: "DATA before response headers" code: MintH2Frame protocolError) match: [_ -> {#error, "DATA before response headers"}]
-      ]
+    (stream at: #headers) isNil ifTrue: [
+      ^(self
+        die: "DATA before response headers"
+        code: MintH2Frame protocolError) match: [_ -> {#error, "DATA before response headers"}]
+    ]
     overdrawn := bytes size > self connRecvWindow
     recvWindow :: Integer := stream at: #recvWindow
-    (overdrawn or: [bytes size > recvWindow])
-      ifTrue: [
-        ^(self die: "flow-control window exceeded" code: MintH2Frame flowControlError) match: [_ -> {#error, "flow-control window exceeded"}]
-      ]
+    (overdrawn or: [bytes size > recvWindow]) ifTrue: [
+      ^(self
+        die: "flow-control window exceeded"
+        code: MintH2Frame flowControlError) match: [_ -> {#error, "flow-control window exceeded"}]
+    ]
     body :: Binary := stream at: #body
-    grown := (self withConnRecvWindow: self connRecvWindow - bytes size) withStream: sid put: ((stream at: #body put: (body concat: bytes)) at: #recvWindow put: recvWindow - bytes size)
+    grown := (self withConnRecvWindow: self connRecvWindow - bytes size)
+      withStream: sid
+      put: ((stream at: #body put: (body concat: bytes))
+        at: #recvWindow
+        put: recvWindow - bytes size)
     topped := grown replenish: sid
     topped isError ifTrue: [^{#error, topped error}]
     live := topped value
@@ -965,10 +930,7 @@ sealed typed Value subclass: MintHTTP2
         current :: Dictionary(Symbol, Object) := live streams at: sid
         ended := live withStream: sid put: (current at: #done put: true)
         finished :: Dictionary(Symbol, Object) := ended streams at: sid
-        ^ended
-          collectDone: sid
-          stream: finished
-          for: ref
+        ^ended collectDone: sid stream: finished for: ref
       ]
       ifFalse: [^{#continue, live}]
 
@@ -977,22 +939,24 @@ sealed typed Value subclass: MintHTTP2
   replenish: sid :: Integer -> Result(MintHTTP2, Object) =>
     half := MintH2Frame defaultWindow - (MintH2Frame defaultWindow div: 2) - 1
     conn := self
-    self connRecvWindow <= half
-      ifTrue: [
-        topped := conn sendBytes: (MintH2Frame windowUpdate: 0 increment: MintH2Frame defaultWindow - conn connRecvWindow)
-        topped isError ifTrue: [^topped]
-        conn := topped value withConnRecvWindow: MintH2Frame defaultWindow
-      ]
-    stream :: Dictionary(Symbol, Object) := conn streams at: sid ifAbsent: [
-      ^Result ok: conn
+    self connRecvWindow <= half ifTrue: [
+      topped := conn
+        sendBytes: (MintH2Frame
+          windowUpdate: 0
+          increment: MintH2Frame defaultWindow - conn connRecvWindow)
+      topped isError ifTrue: [^topped]
+      conn := topped value withConnRecvWindow: MintH2Frame defaultWindow
     ]
+    stream :: Dictionary(Symbol, Object) := conn streams at: sid ifAbsent: [^Result ok: conn]
     window :: Integer := stream at: #recvWindow
-    window <= half
-      ifTrue: [
-        topped := conn sendBytes: (MintH2Frame windowUpdate: sid increment: MintH2Frame defaultWindow - window)
-        topped isError ifTrue: [^topped]
-        conn := topped value withStream: sid put: (stream at: #recvWindow put: MintH2Frame defaultWindow)
-      ]
+    window <= half ifTrue: [
+      topped := conn
+        sendBytes: (MintH2Frame windowUpdate: sid increment: MintH2Frame defaultWindow - window)
+      topped isError ifTrue: [^topped]
+      conn := topped value
+        withStream: sid
+        put: (stream at: #recvWindow put: MintH2Frame defaultWindow)
+    ]
     Result ok: conn
 
   /// A RST_STREAM: the waiter gets `{#reset, code}`; other streams
@@ -1001,17 +965,18 @@ sealed typed Value subclass: MintHTTP2
     sid :: Integer := frame at: 2
     code :: Integer := frame at: 3
     sid =:= ref ifTrue: [^{#error, {#reset, code}}]
-    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [
-      ^{#continue, self}
-    ]
-    {#continue, (self withStream: sid put: ((stream at: #reset put: true) at: #resetCode put: code))}
+    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^{#continue, self}]
+    {
+      #continue,
+      (self withStream: sid put: ((stream at: #reset put: true) at: #resetCode put: code))
+    }
 
   /// Collect a completed stream: `{#done, conn, parts}` when it is the
   /// waiter, else keep buffering it in the connection.
-  collectDone: sid :: Integer stream: stream :: Dictionary(Symbol, Object) for: ref :: Integer -> Tuple =>
-    sid =:= ref ifTrue: [
-      ^{#done, (self withoutStream: sid), (self partsFor: sid stream: stream)}
-    ]
+  collectDone: sid :: Integer
+    stream: stream :: Dictionary(Symbol, Object)
+    for: ref :: Integer -> Tuple =>
+    sid =:= ref ifTrue: [^{#done, (self withoutStream: sid), (self partsFor: sid stream: stream)}]
     {#continue, self}
 
   /// The Mint parts for a completed stream.

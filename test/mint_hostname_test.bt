@@ -22,8 +22,7 @@ TestCase subclass: MintHostnameTest
   testBracketHostLeavesRegNameAlone =>
     self assert: (MintHTTP1 bracketHost: "example.com") equals: "example.com"
 
-  testBracketHostBracketsIpv6 =>
-    self assert: (MintHTTP1 bracketHost: "::1") equals: "[::1]"
+  testBracketHostBracketsIpv6 => self assert: (MintHTTP1 bracketHost: "::1") equals: "[::1]"
 
   testHostHeaderLeavesRegNameAlone =>
     conn := (MintHTTP1 buffered: "") withHost: "example.com"

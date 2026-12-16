@@ -15,10 +15,7 @@ TestCase subclass: MintTlsTest
 
   startServer: protos =>
     server := MintTestServer spawn
-    port := (server
-      startTls: self certfile
-      keyfile: self keyfile
-      alpn: protos) unwrap
+    port := (server startTls: self certfile keyfile: self keyfile alpn: protos) unwrap
     {server, port}
 
   setUp =>
@@ -31,15 +28,8 @@ TestCase subclass: MintTlsTest
 
   testTlsGetRoundTrip =>
     self.srv acceptNext!
-    conn := (MintHTTP1
-      connectTls: "127.0.0.1"
-      port: self.port
-      options: (Dictionary new)) unwrap
-    {live, ref} := (conn
-      request: "GET"
-      target: "/tls"
-      headers: #()
-      body: "") unwrap
+    conn := (MintHTTP1 connectTls: "127.0.0.1" port: self.port options: (Dictionary new)) unwrap
+    {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
     (self.srv serveNext: {#resp, 200, #(), "tls-hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -51,15 +41,8 @@ TestCase subclass: MintTlsTest
   testTlsAlpnNegotiated =>
     {server, port} := self startServer: #("http/1.1")
     server acceptNext!
-    conn := (MintHTTP1
-      connectTls: "127.0.0.1"
-      port: port
-      options: (Dictionary new)) unwrap
-    {live, ref} := (conn
-      request: "GET"
-      target: "/tls"
-      headers: #()
-      body: "") unwrap
+    conn := (MintHTTP1 connectTls: "127.0.0.1" port: port options: (Dictionary new)) unwrap
+    {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
     (server serveNext: {#resp, 200, #(), "tls-hi"}) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -70,15 +53,11 @@ TestCase subclass: MintTlsTest
   testTlsAlpnMismatchIsError =>
     {server, port} := self startServer: #("http/1.1")
     server acceptNext!
-    result := MintHTTP1
-      connectTls: "127.0.0.1"
-      port: port
-      options: #{#alpn => #("h2")}
+    result := MintHTTP1 connectTls: "127.0.0.1" port: port options: #{#alpn => #("h2")}
     server shutdown
     self deny: result isOk
 
-  testSniOmittedForIpLiteral =>
-    self assert: (MintHTTP1 sniOf: "127.0.0.1") isNil
+  testSniOmittedForIpLiteral => self assert: (MintHTTP1 sniOf: "127.0.0.1") isNil
 
   testSniIsCharlistForDnsName =>
     self assert: (MintHTTP1 sniOf: "example.com") equals: "example.com" asCharlist

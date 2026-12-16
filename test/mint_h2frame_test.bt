@@ -15,7 +15,35 @@ TestCase subclass: MintH2FrameTest
     self assert: rest size equals: 0
 
   testPrefaceBytes =>
-    self assert: MintH2Frame preface equals: (Binary fromBytes: #(80, 82, 73, 32, 42, 32, 72, 84, 84, 80, 47, 50, 46, 48, 13, 10, 13, 10, 83, 77, 13, 10, 13, 10))
+    self
+      assert: MintH2Frame preface
+      equals: (Binary
+        fromBytes: #(
+          80,
+          82,
+          73,
+          32,
+          42,
+          32,
+          72,
+          84,
+          84,
+          80,
+          47,
+          50,
+          46,
+          48,
+          13,
+          10,
+          13,
+          10,
+          83,
+          77,
+          13,
+          10,
+          13,
+          10
+        ))
 
   testSettingsAckRoundTrip =>
     {tag, frame, rest} := self parse: MintH2Frame settingsAck
@@ -24,10 +52,7 @@ TestCase subclass: MintH2FrameTest
     self assert: rest size equals: 0
 
   testSettingsParamsRoundTrip =>
-    wire := MintH2Frame settings: #{
-      #initial_window_size => 100,
-      #max_frame_size => 32768
-    }
+    wire := MintH2Frame settings: #{#initial_window_size => 100, #max_frame_size => 32768}
     {tag, frame, rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: (frame at: 1) equals: #settings
@@ -36,8 +61,7 @@ TestCase subclass: MintH2FrameTest
     self assert: (params at: #max_frame_size) equals: 32768
     self assert: rest size equals: 0
 
-  testShortBufferIsMore =>
-    self assert: (self parse: (Binary fromBytes: #(0, 0))) equals: #more
+  testShortBufferIsMore => self assert: (self parse: (Binary fromBytes: #(0, 0))) equals: #more
 
   testSplitHeaderIsMore =>
     wire := MintH2Frame emptySettings
@@ -53,22 +77,17 @@ TestCase subclass: MintH2FrameTest
 
   testHeadersRoundTrip =>
     frag := Binary fromIolist: "fragment"
-    {tag, frame, _rest} := self
-      parse: (MintH2Frame
-        headers: 1
-        endStream: true
-        fragment: frag
-        maxFrame: 16384)
+    {
+      tag,
+      frame,
+      _rest
+    } := self parse: (MintH2Frame headers: 1 endStream: true fragment: frag maxFrame: 16384)
     self assert: tag equals: #ok
     self assert: frame equals: {#headers, 1, true, true, frag}
 
   testHeadersSplitIntoContinuations =>
     frag := Binary fromBytes: #(1, 2, 3, 4, 5, 6)
-    wire := MintH2Frame
-      headers: 1
-      endStream: false
-      fragment: frag
-      maxFrame: 2
+    wire := MintH2Frame headers: 1 endStream: false fragment: frag maxFrame: 2
     {tag, first, rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: first equals: {#headers, 1, false, false, (Binary fromBytes: #(1, 2))}
@@ -81,24 +100,29 @@ TestCase subclass: MintH2FrameTest
     self assert: rest3 size equals: 0
 
   testDataRoundTrip =>
-    {tag, frame, _rest} := MintH2Frame
+    {
+      tag,
+      frame,
+      _rest
+    } := MintH2Frame
       parse: ((MintH2Frame
         headers: 1
         endStream: false
         fragment: (Binary fromBytes: #(9))
-        maxFrame: 16384) concat: MintH2Frame settingsAck)
+        maxFrame: 16384)
+        concat: MintH2Frame settingsAck)
       maxFrame: 16384
     self assert: tag equals: #ok
     self assert: frame equals: {#headers, 1, false, true, (Binary fromBytes: #(9))}
 
   testPingRoundTrip =>
     payload := Binary fromBytes: #(1, 2, 3, 4, 5, 6, 7, 8)
-    {tag, frame, _rest} := MintH2Frame
-      parse: ((MintH2Frame
-        header: 8
-        type: 6
-        flags: 0
-        streamId: 0) concat: payload)
+    {
+      tag,
+      frame,
+      _rest
+    } := MintH2Frame
+      parse: ((MintH2Frame header: 8 type: 6 flags: 0 streamId: 0) concat: payload)
       maxFrame: 16384
     self assert: tag equals: #ok
     self assert: frame equals: {#ping, false, payload}
@@ -110,7 +134,11 @@ TestCase subclass: MintH2FrameTest
     self assert: frame equals: {#ping, true, payload}
 
   testWindowUpdateRoundTrip =>
-    {tag, frame, _rest} := MintH2Frame parse: (MintH2Frame windowUpdate: 0 increment: 1024) maxFrame: 16384
+    {
+      tag,
+      frame,
+      _rest
+    } := MintH2Frame parse: (MintH2Frame windowUpdate: 0 increment: 1024) maxFrame: 16384
     self assert: tag equals: #ok
     self assert: frame equals: {#windowUpdate, 0, 1024}
 
@@ -125,21 +153,11 @@ TestCase subclass: MintH2FrameTest
     self assert: frame equals: {#rstStream, 1, 8}
 
   testDataOnStreamZeroIsError =>
-    {tag, _frame} := self
-      parse: (MintH2Frame
-        header: 0
-        type: 0
-        flags: 1
-        streamId: 0)
+    {tag, _frame} := self parse: (MintH2Frame header: 0 type: 0 flags: 1 streamId: 0)
     self assert: tag equals: #error
 
   testPushPromiseIsError =>
-    {tag, _frame} := self
-      parse: (MintH2Frame
-        header: 0
-        type: 5
-        flags: 0
-        streamId: 2)
+    {tag, _frame} := self parse: (MintH2Frame header: 0 type: 5 flags: 0 streamId: 2)
     self assert: tag equals: #error
 
   testZeroWindowIncrementIsError =>
@@ -159,11 +177,7 @@ TestCase subclass: MintH2FrameTest
 
   /// A raw frame: `header` for `payload`'s size, then the payload.
   frame: type flags: flags sid: sid payload: payload =>
-    (MintH2Frame
-      header: payload size
-      type: type
-      flags: flags
-      streamId: sid) concat: payload
+    (MintH2Frame header: payload size type: type flags: flags streamId: sid) concat: payload
 
   /// The error message of a parse that must fail.
   errorOf: wire =>
@@ -179,19 +193,11 @@ TestCase subclass: MintH2FrameTest
     result at: 2
 
   testHeaderWireLayout =>
-    wire := MintH2Frame
-      header: 66051
-      type: 1
-      flags: 4
-      streamId: 2147483647
+    wire := MintH2Frame header: 66051 type: 1 flags: 4 streamId: 2147483647
     self assert: wire equals: (Binary fromBytes: #(1, 2, 3, 1, 4, 127, 255, 255, 255))
 
   testHeaderMasksReservedBitOfStreamId =>
-    wire := MintH2Frame
-      header: 0
-      type: 0
-      flags: 0
-      streamId: 4294967297
+    wire := MintH2Frame header: 0 type: 0 flags: 0 streamId: 4294967297
     self assert: wire equals: (Binary fromBytes: #(0, 0, 0, 0, 0, 0, 0, 0, 1))
 
   testIntegerHelpersWireLayout =>
@@ -206,157 +212,98 @@ TestCase subclass: MintH2FrameTest
     self assert: frame equals: {#windowUpdate, 5, 256}
 
   testReservedBitOfWindowIncrementIsIgnored =>
-    wire := self
-      frame: 8
-      flags: 0
-      sid: 0
-      payload: (Binary fromBytes: #(128, 0, 0, 7))
+    wire := self frame: 8 flags: 0 sid: 0 payload: (Binary fromBytes: #(128, 0, 0, 7))
     {tag, frame, _rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: frame equals: {#windowUpdate, 0, 7}
 
   testEveryHeaderPrefixIsMore =>
     wire := MintH2Frame windowUpdate: 1 increment: 9
-    0 to: wire size - 1 do: [:n |
-      self assert: (self parse: (wire part: 0 size: n)) equals: #more
-    ]
+    0 to: wire size - 1 do: [:n | self assert: (self parse: (wire part: 0 size: n)) equals: #more]
 
   testTruncatedPayloadIsMoreAndKeepsNothing =>
-    wire := (MintH2Frame
-      header: 8
-      type: 6
-      flags: 0
-      streamId: 0) concat: (Binary fromBytes: #(1, 2, 3))
+    wire := (MintH2Frame header: 8 type: 6 flags: 0 streamId: 0)
+      concat: (Binary fromBytes: #(1, 2, 3))
     self assert: (self parse: wire) equals: #more
 
   /// Resource exhaustion guard (RFC 9113 §4.2): the announced length is
   /// checked as soon as the 9-byte header is in, with none of the payload.
   testOversizeHeaderAloneIsFrameSizeError =>
-    wire := MintH2Frame
-      header: 20000
-      type: 0
-      flags: 0
-      streamId: 1
+    wire := MintH2Frame header: 20000 type: 0 flags: 0 streamId: 1
     {tag, _message} := self parse: wire
     self assert: tag equals: #frameSizeError
 
   testOversizeHeaderWithPartialPayloadIsFrameSizeError =>
-    wire := (MintH2Frame
-      header: 16777215
-      type: 0
-      flags: 0
-      streamId: 1) concat: (Binary fromBytes: #(1, 2, 3))
+    wire := (MintH2Frame header: 16777215 type: 0 flags: 0 streamId: 1)
+      concat: (Binary fromBytes: #(1, 2, 3))
     {tag, _message} := self parse: wire
     self assert: tag equals: #frameSizeError
 
   testHeaderOneOverMaxIsFrameSizeError =>
-    wire := MintH2Frame
-      header: 16385
-      type: 1
-      flags: 0
-      streamId: 1
+    wire := MintH2Frame header: 16385 type: 1 flags: 0 streamId: 1
     {tag, _message} := self parse: wire
     self assert: tag equals: #frameSizeError
 
   testHeaderAtMaxWaitsForPayload =>
-    wire := (MintH2Frame
-      header: 16384
-      type: 0
-      flags: 0
-      streamId: 1) concat: (Binary fromBytes: #(1, 2, 3))
+    wire := (MintH2Frame header: 16384 type: 0 flags: 0 streamId: 1)
+      concat: (Binary fromBytes: #(1, 2, 3))
     self assert: (self parse: wire) equals: #more
 
   testCompleteOversizeFrameIsError =>
-    wire := self
-      frame: 0
-      flags: 0
-      sid: 1
-      payload: (Binary fromBytes: #(1, 2, 3))
+    wire := self frame: 0 flags: 0 sid: 1 payload: (Binary fromBytes: #(1, 2, 3))
     {tag, _message} := MintH2Frame parse: wire maxFrame: 2
     self assert: tag equals: #frameSizeError
 
   testFrameExactlyAtMaxIsAccepted =>
-    wire := self
-      frame: 0
-      flags: 0
-      sid: 1
-      payload: (Binary fromBytes: #(1, 2))
+    wire := self frame: 0 flags: 0 sid: 1 payload: (Binary fromBytes: #(1, 2))
     {tag, frame, _rest} := MintH2Frame parse: wire maxFrame: 2
     self assert: tag equals: #ok
     self assert: frame equals: {#data, 1, false, (Binary fromBytes: #(1, 2))}
 
   testUnknownFrameTypeIsPreserved =>
     payload := Binary fromBytes: #(1, 2)
-    {tag, frame, rest} := self
-      parse: ((self
-        frame: 200
-        flags: 3
-        sid: 9
-        payload: payload) concat: (Binary fromBytes: #(7)))
+    {
+      tag,
+      frame,
+      rest
+    } := self
+      parse: ((self frame: 200 flags: 3 sid: 9 payload: payload) concat: (Binary fromBytes: #(7)))
     self assert: tag equals: #ok
     self assert: frame equals: {#unknown, 200, 3, 9, payload}
     self assert: rest equals: (Binary fromBytes: #(7))
 
   testPaddedDataStripsPadding =>
-    wire := self
-      frame: 0
-      flags: 8
-      sid: 1
-      payload: (Binary fromBytes: #(2, 10, 11, 0, 0))
+    wire := self frame: 0 flags: 8 sid: 1 payload: (Binary fromBytes: #(2, 10, 11, 0, 0))
     {tag, frame, _rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: frame equals: {#data, 1, false, (Binary fromBytes: #(10, 11))}
 
   testPaddedDataWithNoPaddingAndEmptyBody =>
-    wire := self
-      frame: 0
-      flags: 9
-      sid: 1
-      payload: (Binary fromBytes: #(0))
+    wire := self frame: 0 flags: 9 sid: 1 payload: (Binary fromBytes: #(0))
     {tag, frame, _rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: frame equals: {#data, 1, true, (Binary fromBytes: #())}
 
   testPaddedDataWithAllPaddingIsEmptyBody =>
-    wire := self
-      frame: 0
-      flags: 8
-      sid: 1
-      payload: (Binary fromBytes: #(2, 0, 0))
+    wire := self frame: 0 flags: 8 sid: 1 payload: (Binary fromBytes: #(2, 0, 0))
     {tag, frame, _rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: frame equals: {#data, 1, false, (Binary fromBytes: #())}
 
   testPaddedDataPadLengthPastPayloadIsError =>
-    wire := self
-      frame: 0
-      flags: 8
-      sid: 1
-      payload: (Binary fromBytes: #(4, 10, 0, 0))
+    wire := self frame: 0 flags: 8 sid: 1 payload: (Binary fromBytes: #(4, 10, 0, 0))
     self assert: (self errorOf: wire) equals: "DATA frame with invalid padding length"
 
   testPaddedDataMaxPadLengthIsError =>
-    wire := self
-      frame: 0
-      flags: 8
-      sid: 1
-      payload: (Binary fromBytes: #(255, 1))
+    wire := self frame: 0 flags: 8 sid: 1 payload: (Binary fromBytes: #(255, 1))
     self assert: (self errorOf: wire) equals: "DATA frame with invalid padding length"
 
   testPaddedDataEmptyPayloadIsError =>
-    wire := self
-      frame: 0
-      flags: 8
-      sid: 1
-      payload: (Binary fromBytes: #())
+    wire := self frame: 0 flags: 8 sid: 1 payload: (Binary fromBytes: #())
     self assert: (self errorOf: wire) equals: "DATA frame with insufficient padding data"
 
   testPaddedHeadersStripsPadding =>
-    wire := self
-      frame: 1
-      flags: 12
-      sid: 1
-      payload: (Binary fromBytes: #(1, 7, 8, 0))
+    wire := self frame: 1 flags: 12 sid: 1 payload: (Binary fromBytes: #(1, 7, 8, 0))
     {tag, frame, _rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: frame equals: {#headers, 1, false, true, (Binary fromBytes: #(7, 8))}
@@ -372,81 +319,51 @@ TestCase subclass: MintH2FrameTest
     self assert: frame equals: {#headers, 1, false, true, (Binary fromBytes: #(7, 8))}
 
   testPaddedHeadersPadLengthPastPayloadIsError =>
-    wire := self
-      frame: 1
-      flags: 12
-      sid: 1
-      payload: (Binary fromBytes: #(5, 7, 8))
+    wire := self frame: 1 flags: 12 sid: 1 payload: (Binary fromBytes: #(5, 7, 8))
     self assert: (self errorOf: wire) equals: "HEADERS frame with invalid padding length"
 
   testPaddedHeadersEmptyPayloadIsError =>
-    wire := self
-      frame: 1
-      flags: 12
-      sid: 1
-      payload: (Binary fromBytes: #())
+    wire := self frame: 1 flags: 12 sid: 1 payload: (Binary fromBytes: #())
     self assert: (self errorOf: wire) equals: "HEADERS frame with insufficient data for its flags"
 
   testHeadersWithPriorityStripsFiveBytes =>
-    wire := self
-      frame: 1
-      flags: 36
-      sid: 1
-      payload: (Binary fromBytes: #(128, 0, 0, 3, 15, 7, 8))
+    wire := self frame: 1 flags: 36 sid: 1 payload: (Binary fromBytes: #(128, 0, 0, 3, 15, 7, 8))
     {tag, frame, _rest} := self parse: wire
     self assert: tag equals: #ok
     self assert: frame equals: {#headers, 1, false, true, (Binary fromBytes: #(7, 8))}
 
   testHeadersWithTruncatedPriorityIsError =>
-    wire := self
-      frame: 1
-      flags: 36
-      sid: 1
-      payload: (Binary fromBytes: #(0, 0, 0, 3))
+    wire := self frame: 1 flags: 36 sid: 1 payload: (Binary fromBytes: #(0, 0, 0, 3))
     self assert: (self errorOf: wire) equals: "HEADERS frame with insufficient data for its flags"
 
   testHeadersOnStreamZeroIsError =>
-    wire := self
-      frame: 1
-      flags: 4
-      sid: 0
-      payload: (Binary fromBytes: #(1))
+    wire := self frame: 1 flags: 4 sid: 0 payload: (Binary fromBytes: #(1))
     self assert: (self errorOf: wire) equals: "HEADERS frame with zero stream_id"
 
   testContinuationOnStreamZeroIsError =>
-    wire := self
-      frame: 9
-      flags: 4
-      sid: 0
-      payload: (Binary fromBytes: #(1))
+    wire := self frame: 9 flags: 4 sid: 0 payload: (Binary fromBytes: #(1))
     self assert: (self errorOf: wire) equals: "CONTINUATION frame with zero stream_id"
 
   testPriorityWrongSizesAreStreamErrors =>
-    #(0, 4, 6)
-      do: [:n |
-        wire := self
-          frame: 2
-          flags: 0
-          sid: 1
-          payload: ((Binary fromBytes: #(0, 0, 0, 0, 0, 0)) part: 0 size: n)
-        result := self parse: wire
-        self assert: result equals: {#streamError, 1, "Invalid payload size in PRIORITY frame", (Binary fromBytes: #())}
-      ]
+    #(0, 4, 6) do: [:n |
+      wire := self
+        frame: 2
+        flags: 0
+        sid: 1
+        payload: ((Binary fromBytes: #(0, 0, 0, 0, 0, 0)) part: 0 size: n)
+      result := self parse: wire
+      self
+        assert: result
+        equals: {#streamError, 1, "Invalid payload size in PRIORITY frame", (Binary fromBytes: #())}
+    ]
 
   testPriorityWrongSizeOnStreamZeroIsProtocolError =>
-    wire := self
-      frame: 2
-      flags: 0
-      sid: 0
-      payload: (Binary fromBytes: #(0, 0, 0, 0))
+    wire := self frame: 2 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 0, 0, 0))
     self assert: (self errorOf: wire) equals: "PRIORITY frame with zero stream_id"
 
   testPriorityWrongSizeKeepsFollowingFrame =>
-    wire := (self
-      frame: 2
-      flags: 0
-      sid: 1
-      payload: (Binary fromBytes: #(0, 0, 0, 0))) concat: MintH2Frame settingsAck
+    wire := (self frame: 2 flags: 0 sid: 1 payload: (Binary fromBytes: #(0, 0, 0, 0)))
+      concat: MintH2Frame settingsAck
     {tag, sid, _message, rest} := self parse: wire
     self assert: tag equals: #streamError
     self assert: sid equals: 1
@@ -454,59 +371,40 @@ TestCase subclass: MintH2FrameTest
 
   testPriorityIsParsedAsUnknown =>
     payload := Binary fromBytes: #(0, 0, 0, 3, 15)
-    {tag, frame, _rest} := self
-      parse: (self
-        frame: 2
-        flags: 0
-        sid: 1
-        payload: payload)
+    {tag, frame, _rest} := self parse: (self frame: 2 flags: 0 sid: 1 payload: payload)
     self assert: tag equals: #ok
     self assert: frame equals: {#unknown, 2, 0, 1, payload}
 
   testRstStreamWrongSizesAreFrameSizeErrors =>
-    #(0, 3, 5)
-      do: [:n |
-        wire := self
-          frame: 3
-          flags: 0
-          sid: 1
-          payload: ((Binary fromBytes: #(0, 0, 0, 0, 0)) part: 0 size: n)
-        self assert: (self sizeErrorOf: wire) equals: "Invalid payload size in RST_STREAM frame"
-      ]
+    #(0, 3, 5) do: [:n |
+      wire := self
+        frame: 3
+        flags: 0
+        sid: 1
+        payload: ((Binary fromBytes: #(0, 0, 0, 0, 0)) part: 0 size: n)
+      self assert: (self sizeErrorOf: wire) equals: "Invalid payload size in RST_STREAM frame"
+    ]
 
   testRstStreamOnStreamZeroIsError =>
-    wire := self
-      frame: 3
-      flags: 0
-      sid: 0
-      payload: (Binary fromBytes: #(0, 0, 0, 8))
+    wire := self frame: 3 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 0, 0, 8))
     self assert: (self errorOf: wire) equals: "RST_STREAM frame with zero stream_id"
 
   testSettingsTruncatedEntryIsFrameSizeError =>
-    #(1, 5, 7, 11)
-      do: [:n |
-        wire := self
-          frame: 4
-          flags: 0
-          sid: 0
-          payload: ((Binary fromBytes: #(0, 3, 0, 0, 0, 100, 0, 3, 0, 0, 0, 1)) part: 0 size: n)
-        self assert: (self sizeErrorOf: wire) equals: "Invalid SETTINGS size"
-      ]
+    #(1, 5, 7, 11) do: [:n |
+      wire := self
+        frame: 4
+        flags: 0
+        sid: 0
+        payload: ((Binary fromBytes: #(0, 3, 0, 0, 0, 100, 0, 3, 0, 0, 0, 1)) part: 0 size: n)
+      self assert: (self sizeErrorOf: wire) equals: "Invalid SETTINGS size"
+    ]
 
   testSettingsOnNonZeroStreamIsError =>
-    wire := self
-      frame: 4
-      flags: 0
-      sid: 1
-      payload: (Binary fromBytes: #())
+    wire := self frame: 4 flags: 0 sid: 1 payload: (Binary fromBytes: #())
     self assert: (self errorOf: wire) equals: "Invalid SETTINGS frame"
 
   testSettingsAckWithPayloadIsFrameSizeError =>
-    wire := self
-      frame: 4
-      flags: 1
-      sid: 0
-      payload: (Binary fromBytes: #(0, 3, 0, 0, 0, 1))
+    wire := self frame: 4 flags: 1 sid: 0 payload: (Binary fromBytes: #(0, 3, 0, 0, 0, 1))
     self assert: (self sizeErrorOf: wire) equals: "SETTINGS ack frame with non-empty payload"
 
   testSettingsUnknownIdIsIgnored =>
@@ -523,19 +421,11 @@ TestCase subclass: MintH2FrameTest
     // enable_push 2, initial_window_size 2^31, max_frame_size 16383 and 2^24
     self
       assert: (self
-        errorOf: (self
-          frame: 4
-          flags: 0
-          sid: 0
-          payload: (Binary fromBytes: #(0, 2, 0, 0, 0, 2))))
+        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 2, 0, 0, 0, 2))))
       equals: "Invalid enable_push value"
     self
       assert: (self
-        errorOf: (self
-          frame: 4
-          flags: 0
-          sid: 0
-          payload: (Binary fromBytes: #(0, 4, 128, 0, 0, 0))))
+        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 4, 128, 0, 0, 0))))
       equals: "Invalid window_size"
     self
       assert: (self
@@ -547,42 +437,32 @@ TestCase subclass: MintH2FrameTest
       equals: "Invalid max_frame_size"
     self
       assert: (self
-        errorOf: (self
-          frame: 4
-          flags: 0
-          sid: 0
-          payload: (Binary fromBytes: #(0, 5, 1, 0, 0, 0))))
+        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 5, 1, 0, 0, 0))))
       equals: "Invalid max_frame_size"
 
   testPingWrongSizesAreFrameSizeErrors =>
-    #(0, 7, 9)
-      do: [:n |
-        wire := self
-          frame: 6
-          flags: 0
-          sid: 0
-          payload: ((Binary fromBytes: #(1, 2, 3, 4, 5, 6, 7, 8, 9)) part: 0 size: n)
-        self assert: (self sizeErrorOf: wire) equals: "PING frame with invalid payload size"
-      ]
+    #(0, 7, 9) do: [:n |
+      wire := self
+        frame: 6
+        flags: 0
+        sid: 0
+        payload: ((Binary fromBytes: #(1, 2, 3, 4, 5, 6, 7, 8, 9)) part: 0 size: n)
+      self assert: (self sizeErrorOf: wire) equals: "PING frame with invalid payload size"
+    ]
 
   testPingOnNonZeroStreamIsError =>
-    wire := self
-      frame: 6
-      flags: 0
-      sid: 1
-      payload: (Binary fromBytes: #(1, 2, 3, 4, 5, 6, 7, 8))
+    wire := self frame: 6 flags: 0 sid: 1 payload: (Binary fromBytes: #(1, 2, 3, 4, 5, 6, 7, 8))
     self assert: (self errorOf: wire) equals: "Invalid stream ID in PING frame"
 
   testGoawayShortPayloadsAreErrors =>
-    #(0, 3, 7)
-      do: [:n |
-        wire := self
-          frame: 7
-          flags: 0
-          sid: 0
-          payload: ((Binary fromBytes: #(0, 0, 0, 5, 0, 0, 0, 2)) part: 0 size: n)
-        self assert: (self errorOf: wire) equals: "Invalid payload size in GOAWAY frame"
-      ]
+    #(0, 3, 7) do: [:n |
+      wire := self
+        frame: 7
+        flags: 0
+        sid: 0
+        payload: ((Binary fromBytes: #(0, 0, 0, 5, 0, 0, 0, 2)) part: 0 size: n)
+      self assert: (self errorOf: wire) equals: "Invalid payload size in GOAWAY frame"
+    ]
 
   testGoawayDropsDebugData =>
     wire := self
@@ -595,28 +475,19 @@ TestCase subclass: MintH2FrameTest
     self assert: frame equals: {#goaway, 5, 2}
 
   testGoawayOnNonZeroStreamIsError =>
-    wire := self
-      frame: 7
-      flags: 0
-      sid: 1
-      payload: (Binary fromBytes: #(0, 0, 0, 5, 0, 0, 0, 2))
+    wire := self frame: 7 flags: 0 sid: 1 payload: (Binary fromBytes: #(0, 0, 0, 5, 0, 0, 0, 2))
     self assert: (self errorOf: wire) equals: "Invalid stream ID in GOAWAY frame"
 
   testWindowUpdateWrongSizesAreFrameSizeErrors =>
-    #(0, 3, 5)
-      do: [:n |
-        wire := self
-          frame: 8
-          flags: 0
-          sid: 1
-          payload: ((Binary fromBytes: #(0, 0, 0, 1, 1)) part: 0 size: n)
-        self assert: (self sizeErrorOf: wire) equals: "Invalid WINDOW_UPDATE frame"
-      ]
+    #(0, 3, 5) do: [:n |
+      wire := self
+        frame: 8
+        flags: 0
+        sid: 1
+        payload: ((Binary fromBytes: #(0, 0, 0, 1, 1)) part: 0 size: n)
+      self assert: (self sizeErrorOf: wire) equals: "Invalid WINDOW_UPDATE frame"
+    ]
 
   testWindowUpdateZeroIncrementWithReservedBitIsError =>
-    wire := self
-      frame: 8
-      flags: 0
-      sid: 1
-      payload: (Binary fromBytes: #(128, 0, 0, 0))
+    wire := self frame: 8 flags: 0 sid: 1 payload: (Binary fromBytes: #(128, 0, 0, 0))
     self assert: (self errorOf: wire) equals: "Invalid WINDOW_UPDATE size increment"
