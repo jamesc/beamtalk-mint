@@ -7,9 +7,9 @@ sealed typed Value subclass: MintTlsSocket
   field: handle :: Object | Nil = nil
 
   class connect: ip :: Dynamic
-    port: port :: Integer
-    opts: opts :: List(Object)
-    timeout: ms :: Integer -> Result(MintTlsSocket, Object) =>
+      port: port :: Integer
+      opts: opts :: List(Object)
+      timeout: ms :: Integer -> Result(MintTlsSocket, Object) =>
     raw := MintHTTP1 bare: ((Erlang ssl) connect: ip port: port tlsoptions: opts timeout: ms)
     raw isError ifTrue: [^Result error: raw error]
     Result ok: (MintTlsSocket handle: raw value)

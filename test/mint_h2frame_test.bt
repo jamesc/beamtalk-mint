@@ -17,33 +17,11 @@ TestCase subclass: MintH2FrameTest
   testPrefaceBytes =>
     self
       assert: MintH2Frame preface
-      equals: (Binary
-        fromBytes: #(
-          80,
-          82,
-          73,
-          32,
-          42,
-          32,
-          72,
-          84,
-          84,
-          80,
-          47,
-          50,
-          46,
-          48,
-          13,
-          10,
-          13,
-          10,
-          83,
-          77,
-          13,
-          10,
-          13,
-          10
-        ))
+      equals: (Binary fromBytes: #(
+        80, 82, 73, 32, 42, 32, 72, 84, 84, 80, 47, 50, 46, 48, 13, 10, 13, 10, 83, 77, 13, 10, 13,
+        10
+      )
+      )
 
   testSettingsAckRoundTrip =>
     {tag, frame, rest} := self parse: MintH2Frame settingsAck
@@ -61,7 +39,8 @@ TestCase subclass: MintH2FrameTest
     self assert: (params at: #max_frame_size) equals: 32768
     self assert: rest size equals: 0
 
-  testShortBufferIsMore => self assert: (self parse: (Binary fromBytes: #(0, 0))) equals: #more
+  testShortBufferIsMore =>
+    self assert: (self parse: (Binary fromBytes: #(0, 0))) equals: #more
 
   testSplitHeaderIsMore =>
     wire := MintH2Frame emptySettings
@@ -77,11 +56,8 @@ TestCase subclass: MintH2FrameTest
 
   testHeadersRoundTrip =>
     frag := Binary fromIolist: "fragment"
-    {
-      tag,
-      frame,
-      _rest
-    } := self parse: (MintH2Frame headers: 1 endStream: true fragment: frag maxFrame: 16384)
+    {tag, frame, _rest} := self
+      parse: (MintH2Frame headers: 1 endStream: true fragment: frag maxFrame: 16384)
     self assert: tag equals: #ok
     self assert: frame equals: {#headers, 1, true, true, frag}
 
@@ -100,28 +76,21 @@ TestCase subclass: MintH2FrameTest
     self assert: rest3 size equals: 0
 
   testDataRoundTrip =>
-    {
-      tag,
-      frame,
-      _rest
-    } := MintH2Frame
+    {tag, frame, _rest} := MintH2Frame
       parse: ((MintH2Frame
         headers: 1
         endStream: false
         fragment: (Binary fromBytes: #(9))
-        maxFrame: 16384)
-        concat: MintH2Frame settingsAck)
+        maxFrame: 16384
+      ) concat: MintH2Frame settingsAck
+      )
       maxFrame: 16384
     self assert: tag equals: #ok
     self assert: frame equals: {#headers, 1, false, true, (Binary fromBytes: #(9))}
 
   testPingRoundTrip =>
     payload := Binary fromBytes: #(1, 2, 3, 4, 5, 6, 7, 8)
-    {
-      tag,
-      frame,
-      _rest
-    } := MintH2Frame
+    {tag, frame, _rest} := MintH2Frame
       parse: ((MintH2Frame header: 8 type: 6 flags: 0 streamId: 0) concat: payload)
       maxFrame: 16384
     self assert: tag equals: #ok
@@ -134,11 +103,9 @@ TestCase subclass: MintH2FrameTest
     self assert: frame equals: {#ping, true, payload}
 
   testWindowUpdateRoundTrip =>
-    {
-      tag,
-      frame,
-      _rest
-    } := MintH2Frame parse: (MintH2Frame windowUpdate: 0 increment: 1024) maxFrame: 16384
+    {tag, frame, _rest} := MintH2Frame
+      parse: (MintH2Frame windowUpdate: 0 increment: 1024)
+      maxFrame: 16384
     self assert: tag equals: #ok
     self assert: frame equals: {#windowUpdate, 0, 1024}
 
@@ -262,11 +229,7 @@ TestCase subclass: MintH2FrameTest
 
   testUnknownFrameTypeIsPreserved =>
     payload := Binary fromBytes: #(1, 2)
-    {
-      tag,
-      frame,
-      rest
-    } := self
+    {tag, frame, rest} := self
       parse: ((self frame: 200 flags: 3 sid: 9 payload: payload) concat: (Binary fromBytes: #(7)))
     self assert: tag equals: #ok
     self assert: frame equals: {#unknown, 200, 3, 9, payload}
@@ -421,23 +384,23 @@ TestCase subclass: MintH2FrameTest
     // enable_push 2, initial_window_size 2^31, max_frame_size 16383 and 2^24
     self
       assert: (self
-        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 2, 0, 0, 0, 2))))
+        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 2, 0, 0, 0, 2)))
+      )
       equals: "Invalid enable_push value"
     self
       assert: (self
-        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 4, 128, 0, 0, 0))))
+        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 4, 128, 0, 0, 0)))
+      )
       equals: "Invalid window_size"
     self
       assert: (self
-        errorOf: (self
-          frame: 4
-          flags: 0
-          sid: 0
-          payload: (Binary fromBytes: #(0, 5, 0, 0, 63, 255))))
+        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 5, 0, 0, 63, 255)))
+      )
       equals: "Invalid max_frame_size"
     self
       assert: (self
-        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 5, 1, 0, 0, 0))))
+        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 5, 1, 0, 0, 0)))
+      )
       equals: "Invalid max_frame_size"
 
   testPingWrongSizesAreFrameSizeErrors =>

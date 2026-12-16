@@ -65,10 +65,8 @@ TestCase subclass: MintConnectionTest
 
   testCustomRequestHeader =>
     conn := self connect
-    {
-      live,
-      ref
-    } := (conn request: "GET" target: "/headers" headers: #("x-echo: ping") body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/headers" headers: #("x-echo: ping") body: ""
+    ) unwrap
     (self.srv serveNext: {#echoHeader, "x-echo"}) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: (self bodyOf: parts) equals: "ping"
