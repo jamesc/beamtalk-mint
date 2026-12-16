@@ -57,7 +57,8 @@ TestCase subclass: MintTlsTest
     server shutdown
     self deny: result isOk
 
-  testSniOmittedForIpLiteral => self assert: (MintHTTP1 sniOf: "127.0.0.1") isNil
+  testSniOmittedForIpLiteral =>
+    self assert: (MintHTTP1 sniOf: "127.0.0.1") isNil
 
   testSniIsCharlistForDnsName =>
     self assert: (MintHTTP1 sniOf: "example.com") equals: "example.com" asCharlist

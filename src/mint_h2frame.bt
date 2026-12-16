@@ -88,16 +88,10 @@ sealed typed Object subclass: MintH2Frame
   class parse: buffer :: Binary maxFrame: max :: Integer -> Tuple | Symbol =>
     (buffer size < 9) ifTrue: [^#more]
     buffer match: [
-      <<
-        length:24,
-        type:8,
-        flags:8,
-        _reserved:1,
-        sid:31,
-        rest/binary
-      >> -> length > max
-        ifTrue: [{#frameSizeError, "frame payload exceeds max_frame_size"}]
-        ifFalse: [self parseBody: rest length: length type: type flags: flags sid: sid];
+      <<length:24, type:8, flags:8, _reserved:1, sid:31, rest/binary>> ->
+        length > max
+          ifTrue: [{#frameSizeError, "frame payload exceeds max_frame_size"}]
+          ifFalse: [self parseBody: rest length: length type: type flags: flags sid: sid];
       _ -> {#error, "malformed frame header"}
     ]
 
@@ -105,24 +99,22 @@ sealed typed Object subclass: MintH2Frame
   /// already checked against the cap) and dispatch on the frame type. A
   /// short buffer is `#more`.
   class parseBody: rest :: Binary
-    length: length :: Integer
-    type: type :: Integer
-    flags: flags :: Integer
-    sid: sid :: Integer -> Tuple | Symbol =>
+      length: length :: Integer
+      type: type :: Integer
+      flags: flags :: Integer
+      sid: sid :: Integer -> Tuple | Symbol =>
     rest match: [
-      <<
-        payload:length/binary,
-        tail/binary
-      >> -> self framed: type flags: flags sid: sid payload: payload tail: tail;
+      <<payload:length/binary, tail/binary>> ->
+        self framed: type flags: flags sid: sid payload: payload tail: tail;
       _ -> #more
     ]
 
   /// Dispatch one whole frame and pair its result with the bytes after it.
   class framed: type :: Integer
-    flags: flags :: Integer
-    sid: sid :: Integer
-    payload: payload :: Binary
-    tail: tail :: Binary -> Tuple =>
+      flags: flags :: Integer
+      sid: sid :: Integer
+      payload: payload :: Binary
+      tail: tail :: Binary -> Tuple =>
     framed := self dispatch: type flags: flags sid: sid payload: payload
     (framed at: 1) =:= #ok ifFalse: [
       // A stream error leaves the connection usable, so it carries the
@@ -136,9 +128,9 @@ sealed typed Object subclass: MintH2Frame
   /// `{#ok, frame}`, `{#error, message}`, `{#frameSizeError, message}`
   /// or `{#streamError, sid, message}`.
   class dispatch: type :: Integer
-    flags: flags :: Integer
-    sid: sid :: Integer
-    payload: payload :: Binary -> Tuple =>
+      flags: flags :: Integer
+      sid: sid :: Integer
+      payload: payload :: Binary -> Tuple =>
     type match: [
       0 -> self data: flags sid: sid payload: payload;
       1 -> self headers: flags sid: sid payload: payload;
@@ -165,11 +157,8 @@ sealed typed Object subclass: MintH2Frame
     // The data length is whatever the pad length leaves over.
     room := payload size - 1
     payload match: [
-      <<
-        padLength:8,
-        body:(room - padLength)/binary,
-        _padding:padLength/binary
-      >> -> {#ok, {#data, sid, (self flagSet: flags bit: 0), body}};
+      <<padLength:8, body:(room - padLength)/binary, _padding:padLength/binary>> ->
+        {#ok, {#data, sid, (self flagSet: flags bit: 0), body}};
       _ -> {#error, "DATA frame with invalid padding length"}
     ]
 
@@ -190,43 +179,35 @@ sealed typed Object subclass: MintH2Frame
         hasPriority: hasPriority
         payload: payload
     ]
-    hasPriority ifTrue: [
-      ^self priorityHeaders: endStream endHeaders: endHeaders payload: payload sid: sid
-    ]
+    hasPriority
+      ifTrue: [^self priorityHeaders: endStream endHeaders: endHeaders payload: payload sid: sid]
     {#ok, {#headers, sid, endStream, endHeaders, payload}}
 
   /// Strip padding, then optional priority data, from a HEADERS payload.
   class paddedHeaders: _flags :: Integer
-    sid: sid :: Integer
-    endStream: endStream :: Boolean
-    endHeaders: endHeaders :: Boolean
-    hasPriority: hasPriority :: Boolean
-    payload: payload :: Binary -> Tuple =>
+      sid: sid :: Integer
+      endStream: endStream :: Boolean
+      endHeaders: endHeaders :: Boolean
+      hasPriority: hasPriority :: Boolean
+      payload: payload :: Binary -> Tuple =>
     payload size =:= 0 ifTrue: [^{#error, "HEADERS frame with insufficient data for its flags"}]
     room := payload size - 1
     payload match: [
-      <<
-        padLength:8,
-        inner:(room - padLength)/binary,
-        _padding:padLength/binary
-      >> -> hasPriority
-        ifTrue: [self priorityHeaders: endStream endHeaders: endHeaders payload: inner sid: sid]
-        ifFalse: [{#ok, {#headers, sid, endStream, endHeaders, inner}}];
+      <<padLength:8, inner:(room - padLength)/binary, _padding:padLength/binary>> ->
+        hasPriority
+          ifTrue: [self priorityHeaders: endStream endHeaders: endHeaders payload: inner sid: sid]
+          ifFalse: [{#ok, {#headers, sid, endStream, endHeaders, inner}}];
       _ -> {#error, "HEADERS frame with invalid padding length"}
     ]
 
   /// Skip the 5 priority bytes of a HEADERS payload.
   class priorityHeaders: endStream :: Boolean
-    endHeaders: endHeaders :: Boolean
-    payload: payload :: Binary
-    sid: sid :: Integer -> Tuple =>
+      endHeaders: endHeaders :: Boolean
+      payload: payload :: Binary
+      sid: sid :: Integer -> Tuple =>
     payload match: [
-      <<
-        _exclusive:1,
-        _dependency:31,
-        _weight:8,
-        fragment/binary
-      >> -> {#ok, {#headers, sid, endStream, endHeaders, fragment}};
+      <<_exclusive:1, _dependency:31, _weight:8, fragment/binary>> ->
+        {#ok, {#headers, sid, endStream, endHeaders, fragment}};
       _ -> {#error, "HEADERS frame with insufficient data for its flags"}
     ]
 
@@ -270,21 +251,24 @@ sealed typed Object subclass: MintH2Frame
 
   /// Fold one setting entry into `acc` (unknown ids ignored).
   class settingParam: id :: Integer
-    value: value :: Integer
-    rest: rest :: Binary
-    acc: acc :: Dictionary(Symbol, Object) -> Tuple =>
+      value: value :: Integer
+      rest: rest :: Binary
+      acc: acc :: Dictionary(Symbol, Object) -> Tuple =>
     id match: [
       1 -> self settingsParams: rest acc: (acc at: #header_table_size put: value);
-      2 -> (value =:= 0 or: [value =:= 1])
-        ifTrue: [self settingsParams: rest acc: acc]
-        ifFalse: [{#error, "Invalid enable_push value"}];
+      2 ->
+        (value =:= 0 or: [value =:= 1])
+          ifTrue: [self settingsParams: rest acc: acc]
+          ifFalse: [{#error, "Invalid enable_push value"}];
       3 -> self settingsParams: rest acc: (acc at: #max_concurrent_streams put: value);
-      4 -> value > 2147483647
-        ifTrue: [{#error, "Invalid window_size"}]
-        ifFalse: [self settingsParams: rest acc: (acc at: #initial_window_size put: value)];
-      5 -> (value < 16384 or: [value > 16777215])
-        ifTrue: [{#error, "Invalid max_frame_size"}]
-        ifFalse: [self settingsParams: rest acc: (acc at: #max_frame_size put: value)];
+      4 ->
+        value > 2147483647
+          ifTrue: [{#error, "Invalid window_size"}]
+          ifFalse: [self settingsParams: rest acc: (acc at: #initial_window_size put: value)];
+      5 ->
+        (value < 16384 or: [value > 16777215])
+          ifTrue: [{#error, "Invalid max_frame_size"}]
+          ifFalse: [self settingsParams: rest acc: (acc at: #max_frame_size put: value)];
       6 -> self settingsParams: rest acc: (acc at: #max_header_list_size put: value);
       _ -> self settingsParams: rest acc: acc
     ]
@@ -322,9 +306,9 @@ sealed typed Object subclass: MintH2Frame
   /// The 9-byte frame header: 24-bit length, type, flags, a clear
   /// reserved bit and the 31-bit stream id.
   class header: length :: Integer
-    type: type :: Integer
-    flags: flags :: Integer
-    streamId: sid :: Integer -> Binary =>
+      type: type :: Integer
+      flags: flags :: Integer
+      streamId: sid :: Integer -> Binary =>
     <<length:24, type:8, flags:8, 0:1, sid:31>>
 
   /// A 16-bit big-endian integer.
@@ -377,27 +361,25 @@ sealed typed Object subclass: MintH2Frame
   /// only the last frame carries `END_HEADERS`. `endStream` rides on the
   /// HEADERS frame.
   class headers: sid :: Integer
-    endStream: endStream :: Boolean
-    fragment: fragment :: Binary
-    maxFrame: max :: Integer -> Binary =>
+      endStream: endStream :: Boolean
+      fragment: fragment :: Binary
+      maxFrame: max :: Integer -> Binary =>
     first := fragment part: 0 size: (self chunkOf: fragment size max: max)
     endFlag := endStream ifTrue: [1] ifFalse: [0]
     rest := fragment part: first size size: (fragment size - first size)
-    rest size =:= 0 ifTrue: [
-      ^(self header: first size type: 1 flags: endFlag + 4 streamId: sid) concat: first
-    ]
+    rest size =:= 0
+      ifTrue: [^(self header: first size type: 1 flags: endFlag + 4 streamId: sid) concat: first]
     head := (self header: first size type: 1 flags: endFlag streamId: sid) concat: first
     head concat: (self continuations: sid fragment: rest maxFrame: max)
 
   /// CONTINUATION frames for `fragment`: all but the last carry no flags.
   class continuations: sid :: Integer
-    fragment: fragment :: Binary
-    maxFrame: max :: Integer -> Binary =>
+      fragment: fragment :: Binary
+      maxFrame: max :: Integer -> Binary =>
     first := fragment part: 0 size: (self chunkOf: fragment size max: max)
     rest := fragment part: first size size: (fragment size - first size)
-    rest size =:= 0 ifTrue: [
-      ^(self header: first size type: 9 flags: 4 streamId: sid) concat: first
-    ]
+    rest size =:= 0
+      ifTrue: [^(self header: first size type: 9 flags: 4 streamId: sid) concat: first]
     head := (self header: first size type: 9 flags: 0 streamId: sid) concat: first
     head concat: (self continuations: sid fragment: rest maxFrame: max)
 
@@ -413,7 +395,8 @@ sealed typed Object subclass: MintH2Frame
     head concat: (self datas: sid bytes: rest maxFrame: max)
 
   /// A final empty DATA frame carrying `END_STREAM` on `sid`.
-  class dataEnd: sid :: Integer -> Binary => self header: 0 type: 0 flags: 1 streamId: sid
+  class dataEnd: sid :: Integer -> Binary =>
+    self header: 0 type: 0 flags: 1 streamId: sid
 
   /// A PING acknowledgement for `payload`.
   class pingAck: payload :: Binary -> Binary =>

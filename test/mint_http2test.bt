@@ -92,10 +92,8 @@ TestCase subclass: MintHTTP2Test
 
   testRequestHeadersReachServer =>
     conn := self connect
-    {
-      live,
-      ref
-    } := (conn request: "GET" target: "/headers" headers: #("x-echo: ping") body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/headers" headers: #("x-echo: ping") body: ""
+    ) unwrap
     served := (self.srv serveNext: {#resp, 200, #(), "ok"}) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -147,10 +145,9 @@ TestCase subclass: MintHTTP2Test
     (self.srv serveNext: {#resp, 200, #(), "hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
-    self
-      assert: (self.srv receivedFrames anySatisfy: [:f |
-        f =:= {#ping, false, (Binary fromBytes: #(9, 9, 9, 9, 9, 9, 9, 9))}
-      ])
+    self assert: (self.srv receivedFrames
+      anySatisfy: [:f | f =:= {#ping, false, (Binary fromBytes: #(9, 9, 9, 9, 9, 9, 9, 9))}]
+    )
     done close
 
   testClientPingRejectsShortPayload =>
@@ -272,9 +269,9 @@ TestCase subclass: MintHTTP2Test
     self badSizeConnectionError: (self wireFrame: 4 sid: 0 size: 7)
 
   testSettingsAckWithPayloadDiesWithFrameSizeError =>
-    self
-      badSizeConnectionError: ((MintH2Frame header: 6 type: 4 flags: 1 streamId: 0)
-        concat: (Binary fromBytes: #(0, 3, 0, 0, 0, 100)))
+    self badSizeConnectionError: ((MintH2Frame header: 6 type: 4 flags: 1 streamId: 0)
+      concat: (Binary fromBytes: #(0, 3, 0, 0, 0, 100))
+    )
 
   testWrongSizePriorityResetsStreamOnly =>
     conn := self connect
@@ -406,9 +403,8 @@ TestCase subclass: MintHTTP2Test
     frames := self.srv receivedFrames
     datas := #()
     frames do: [:tag |
-      (tag isKindOf: Tuple) ifTrue: [
-        ((tag at: 1) =:= #data and: [(tag at: 3) > 0]) ifTrue: [datas := datas ++ #(tag)]
-      ]
+      (tag isKindOf: Tuple)
+        ifTrue: [((tag at: 1) =:= #data and: [(tag at: 3) > 0]) ifTrue: [datas := datas ++ #(tag)]]
     ]
     self assert: datas size equals: 3
     datas do: [:tag | self assert: ((tag at: 3) <= 100)]
@@ -419,7 +415,8 @@ TestCase subclass: MintHTTP2Test
     port := (server
       startTls: "test/fixtures/cert.pem"
       keyfile: "test/fixtures/key.pem"
-      alpn: #("h2")) unwrap
+      alpn: #("h2")
+    ) unwrap
     server acceptHandshake!
     conn := (MintHTTP2 connectTls: "127.0.0.1" port: port options: (Dictionary new)) unwrap
     {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
@@ -435,7 +432,8 @@ TestCase subclass: MintHTTP2Test
     port := (server
       startTls: "test/fixtures/cert.pem"
       keyfile: "test/fixtures/key.pem"
-      alpn: #("http/1.1")) unwrap
+      alpn: #("http/1.1")
+    ) unwrap
     server acceptNext!
     result := MintHTTP2 connectTls: "127.0.0.1" port: port options: (Dictionary new)
     self deny: result isOk

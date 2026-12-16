@@ -32,7 +32,8 @@ TestCase subclass: MintOnSocketTest
         {#verify, #verify_none},
         {#alpn_advertised_protocols, protos}
       )
-      timeout: 5000) unwrap
+      timeout: 5000
+    ) unwrap
 
   testH1OnSocketRoundTrip =>
     self.srv acceptNext!
@@ -41,7 +42,8 @@ TestCase subclass: MintOnSocketTest
       connectTlsOn: sock
       host: "127.0.0.1"
       port: self.port
-      options: (Dictionary new)) unwrap
+      options: (Dictionary new)
+    ) unwrap
     {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
     (self.srv serveNext: {#resp, 200, #(), "tls-hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
@@ -54,11 +56,8 @@ TestCase subclass: MintOnSocketTest
     port := (server startTls: self certfile keyfile: self keyfile alpn: #("h2")) unwrap
     server acceptHandshake!
     sock := self rawSocket: port alpn: #(MintHTTP2 alpnProtocol)
-    conn := (MintHTTP2
-      connectTlsOn: sock
-      host: "127.0.0.1"
-      port: port
-      options: (Dictionary new)) unwrap
+    conn := (MintHTTP2 connectTlsOn: sock host: "127.0.0.1" port: port options: (Dictionary new)
+    ) unwrap
     {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
     (server serveNext: {#resp, 200, #(), "tls-hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap

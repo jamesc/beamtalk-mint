@@ -16,16 +16,10 @@ Actor subclass: MintTestServer
 
   /// Bind loopback port 0 (plain TCP). Answers `Result ok:` the port.
   startPlain -> Result(Integer, Object) =>
-    raw := MintHTTP1
-      bare: ((Erlang gen_tcp)
-        listen: 0
-        with: #(
-          #binary,
-          {#packet, #raw},
-          {#active, false},
-          {#reuseaddr, true},
-          {#ip, {127, 0, 0, 1}}
-        ))
+    raw := MintHTTP1 bare: ((Erlang gen_tcp)
+      listen: 0
+      with: #(#binary, {#packet, #raw}, {#active, false}, {#reuseaddr, true}, {#ip, {127, 0, 0, 1}})
+    )
     raw isError ifTrue: [^raw]
     self.useTls := false
     self.lsock := MintTcpSocket handle: raw value
@@ -154,7 +148,8 @@ Actor subclass: MintTestServer
     Result ok: {target, headers value, body value}
 
   /// Read through the request head, answering the head bytes.
-  takeHead: sock -> Result(Binary, Object) => self takeHeadLoop: sock buf: self.rest
+  takeHead: sock -> Result(Binary, Object) =>
+    self takeHeadLoop: sock buf: self.rest
 
   /// Pump `recv` until the head terminator arrives, answering the
   /// head bytes (extra bytes stay buffered for the next request).
@@ -209,8 +204,8 @@ Actor subclass: MintTestServer
   /// The loop behind `parseReqHeaders:` (recursion keeps every
   /// step in plain method frames).
   parseReqTail: lines :: List(Binary)
-    from: i :: Integer
-    into: out :: List(MintHeader) -> Result(List(MintHeader), Object) =>
+      from: i :: Integer
+      into: out :: List(MintHeader) -> Result(List(MintHeader), Object) =>
     i > lines size ifTrue: [^Result ok: out]
     parsed := self parseReqHeader: (lines at: i)
     parsed isError ifTrue: [^parsed]
@@ -286,9 +281,9 @@ Actor subclass: MintTestServer
   /// Send a framed response, adding `content-length` for a non-empty
   /// body without framing (never for 204).
   sendResponse: status :: Integer
-    headers: headers :: List
-    body: body :: Binary
-    socket: sock -> Result(Nil, Object) =>
+      headers: headers :: List
+      body: body :: Binary
+      socket: sock -> Result(Nil, Object) =>
     head := "HTTP/1.1 " ++ status printString ++ " " ++ (self reasonOf: status) ++ MintHTTP1 crlf
     head := head ++ (self renderHeaders: headers body: body)
     head := head ++ MintHTTP1 crlf
@@ -305,9 +300,7 @@ Actor subclass: MintTestServer
         out := out ++ line ++ MintHTTP1 crlf
         lower := line lowercase
         ((lower startsWith: "content-length:") or: [lower startsWith: "transfer-encoding:"])
-          ifTrue: [
-            framed := true
-          ]
+          ifTrue: [framed := true]
       ]
     ]
     (framed not and: [(body bitSize div: 8) > 0]) ifTrue: [
@@ -319,11 +312,9 @@ Actor subclass: MintTestServer
   sendChunked: pieces socket: sock -> Result(Nil, Object) =>
     (pieces isKindOf: List) ifFalse: [^Result error: "bad chunked pieces"]
     sent := self
-      send: ("HTTP/1.1 200 OK"
+      send: ("HTTP/1.1 200 OK" ++ MintHTTP1 crlf ++ "transfer-encoding: chunked" ++ MintHTTP1 crlf
         ++ MintHTTP1 crlf
-        ++ "transfer-encoding: chunked"
-        ++ MintHTTP1 crlf
-        ++ MintHTTP1 crlf)
+      )
       socket: sock
     sent isError ifTrue: [^sent]
     pieces do: [:piece |
