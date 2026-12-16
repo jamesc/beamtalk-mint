@@ -1,6 +1,9 @@
 // Copyright 2026 mint authors
 // SPDX-License-Identifier: Apache-2.0
 
+/// The options a `MintSocket` dials with (the `gen_tcp`/`ssl` option list).
+type SockOpts = List(Object)
+
 /// The transport contract for a connected socket: sending,
 /// receiving, closing, and dialing. Conformance is structural —
 /// `MintTcpSocket` and `MintTlsSocket` answer these without
@@ -13,5 +16,5 @@ Protocol define: MintSocket
   recv: ms :: Integer -> Result(Binary, Object)
   /// Close the socket, ignoring errors (best effort).
   close -> Result(Nil, Object)
-  /// Dial, answering the connected socket.
-  class connect: ip :: Dynamic port: port :: Integer opts: opts :: List(Object) timeout: ms :: Integer -> Self
+  /// Dial `ip` on port `n` with socket options `o`, answering the connected socket.
+  class connect: ip :: Dynamic port: n :: Integer opts: o :: SockOpts timeout: ms :: Integer -> Self
