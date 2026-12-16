@@ -21,11 +21,7 @@ TestCase subclass: MintConnectionTest
 
   get: target spec: spec =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: target
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: target headers: #() body: "") unwrap
     (self.srv serveNext: spec) unwrap
     (live stream: ref timeout: 5000) unwrap
 
@@ -60,11 +56,7 @@ TestCase subclass: MintConnectionTest
 
   testPostEchoesBody =>
     conn := self connect
-    {live, ref} := (conn
-      request: "POST"
-      target: "/echo"
-      headers: #()
-      body: "beamtalk") unwrap
+    {live, ref} := (conn request: "POST" target: "/echo" headers: #() body: "beamtalk") unwrap
     (self.srv serveNext: #echo) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: (self bodyOf: parts) equals: "beamtalk"
@@ -73,11 +65,10 @@ TestCase subclass: MintConnectionTest
 
   testCustomRequestHeader =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/headers"
-      headers: #("x-echo: ping")
-      body: "") unwrap
+    {
+      live,
+      ref
+    } := (conn request: "GET" target: "/headers" headers: #("x-echo: ping") body: "") unwrap
     (self.srv serveNext: {#echoHeader, "x-echo"}) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: (self bodyOf: parts) equals: "ping"
@@ -86,11 +77,7 @@ TestCase subclass: MintConnectionTest
 
   testLowercaseMethodWorks =>
     conn := self connect
-    {live, ref} := (conn
-      request: "get"
-      target: "/plain"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "get" target: "/plain" headers: #() body: "") unwrap
     (self.srv serveNext: {#resp, 200, #(), "hi"}) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -99,19 +86,11 @@ TestCase subclass: MintConnectionTest
 
   testKeepAliveReuse =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/plain"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/plain" headers: #() body: "") unwrap
     (self.srv serveNext: {#resp, 200, #(), "hi"}) unwrap
     {idle, _ignored} := (live stream: ref timeout: 5000) unwrap
     self assert: idle isOpen
-    {live2, ref2} := (idle
-      request: "GET"
-      target: "/plain"
-      headers: #()
-      body: "") unwrap
+    {live2, ref2} := (idle request: "GET" target: "/plain" headers: #() body: "") unwrap
     self assert: ref2 equals: ref + 1
     (self.srv serveNext: {#resp, 200, #(), "hi"}) unwrap
     {done, parts} := (live2 stream: ref2 timeout: 5000) unwrap
@@ -143,15 +122,7 @@ TestCase subclass: MintConnectionTest
 
   testSecondRequestWhileInFlightIsError =>
     conn := self connect
-    {live, _ignored} := (conn
-      request: "GET"
-      target: "/plain"
-      headers: #()
-      body: "") unwrap
-    result := live
-      request: "GET"
-      target: "/plain"
-      headers: #()
-      body: ""
+    {live, _ignored} := (conn request: "GET" target: "/plain" headers: #() body: "") unwrap
+    result := live request: "GET" target: "/plain" headers: #() body: ""
     live close
     self deny: result isOk

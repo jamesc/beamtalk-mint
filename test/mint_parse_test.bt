@@ -12,10 +12,7 @@ TestCase subclass: MintParseTest
     ((MintHTTP1 buffered: bytes) withInFlightRef: ref) withInFlightMethod: method
 
   stream: bytes method: method ref: ref =>
-    (self
-      connFor: bytes
-      method: method
-      ref: ref) stream: ref timeout: 1000
+    (self connFor: bytes method: method ref: ref) stream: ref timeout: 1000
 
   /// Real CRLF text (string escapes since ADR 0138).
   crlf => MintHTTP1 crlf
@@ -46,10 +43,7 @@ TestCase subclass: MintParseTest
       ++ self crlf
       ++ self crlf
       ++ "TAIL"
-    {done, parts} := (self
-      stream: raw
-      method: "GET"
-      ref: 0) unwrap
+    {done, parts} := (self stream: raw method: "GET" ref: 0) unwrap
     self assert: parts size equals: 4
     self assert: (parts at: 1) equals: {#status, 0, 200}
     self assert: ((parts at: 3) at: 1) equals: #data
@@ -70,10 +64,7 @@ TestCase subclass: MintParseTest
       ++ "0"
       ++ self crlf
       ++ self crlf
-    {_ignored, parts} := (self
-      stream: raw
-      method: "GET"
-      ref: 1) unwrap
+    {_ignored, parts} := (self stream: raw method: "GET" ref: 1) unwrap
     self assert: (MintHTTP1 stringOrOpaque: ((parts at: 3) at: 3)) equals: "0123456789"
 
   testKeepAlivePipelinedResponses =>
@@ -88,10 +79,7 @@ TestCase subclass: MintParseTest
       ++ self crlf
       ++ self crlf
       ++ "yo!"
-    {done, parts} := (self
-      stream: raw
-      method: "GET"
-      ref: 0) unwrap
+    {done, parts} := (self stream: raw method: "GET" ref: 0) unwrap
     self assert: (MintHTTP1 stringOrOpaque: ((parts at: 3) at: 3)) equals: "hi"
     self
       assert: (MintHTTP1 stringOrOpaque: (done buffer))
@@ -113,25 +101,14 @@ TestCase subclass: MintParseTest
       ++ self crlf
       ++ self crlf
       ++ "hello"
-    {done, parts} := (self
-      stream: raw
-      method: "HEAD"
-      ref: 0) unwrap
+    {done, parts} := (self stream: raw method: "HEAD" ref: 0) unwrap
     self assert: parts size equals: 3
     self assert: (parts at: 3) equals: {#done, 0}
     self assert: (MintHTTP1 stringOrOpaque: (done buffer)) equals: "hello"
 
   test204SkipsBody =>
-    raw := "HTTP/1.1 204 No Content"
-      ++ self crlf
-      ++ "x-a: b"
-      ++ self crlf
-      ++ self crlf
-      ++ "TAIL"
-    {_ignored, parts} := (self
-      stream: raw
-      method: "GET"
-      ref: 0) unwrap
+    raw := "HTTP/1.1 204 No Content" ++ self crlf ++ "x-a: b" ++ self crlf ++ self crlf ++ "TAIL"
+    {_ignored, parts} := (self stream: raw method: "GET" ref: 0) unwrap
     self assert: parts size equals: 3
     self assert: ((parts at: 2) at: 1) equals: #headers
 
@@ -147,10 +124,7 @@ TestCase subclass: MintParseTest
       ++ self crlf
       ++ self crlf
       ++ "hi"
-    {_ignored, parts} := (self
-      stream: raw
-      method: "GET"
-      ref: 0) unwrap
+    {_ignored, parts} := (self stream: raw method: "GET" ref: 0) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
     self assert: (MintHTTP1 stringOrOpaque: ((parts at: 3) at: 3)) equals: "hi"
 
@@ -162,10 +136,7 @@ TestCase subclass: MintParseTest
       ++ "content-length: 0"
       ++ self crlf
       ++ self crlf
-    {_ignored, parts} := (self
-      stream: raw
-      method: "GET"
-      ref: 0) unwrap
+    {_ignored, parts} := (self stream: raw method: "GET" ref: 0) unwrap
     headers := ((parts at: 2) at: 3)
     self assert: (headers at: 1) name equals: "x-custom"
     self assert: (headers at: 1) value equals: "VaL"
@@ -173,26 +144,18 @@ TestCase subclass: MintParseTest
   testOpaqueBinaryHeaderValue =>
     prefix := Binary fromIolist: ("HTTP/1.1 200 OK" ++ self crlf ++ "x-bin: ")
     suffix := Binary fromIolist: ("content-length: 0" ++ self crlf ++ self crlf)
-    raw := prefix concat: (((Binary fromBytes: #(255, 254)) concat: MintHTTP1 lineTerminator) concat: suffix)
-    {_ignored, parts} := (self
-      stream: raw
-      method: "GET"
-      ref: 0) unwrap
+    raw := prefix
+      concat: (((Binary fromBytes: #(255, 254)) concat: MintHTTP1 lineTerminator) concat: suffix)
+    {_ignored, parts} := (self stream: raw method: "GET" ref: 0) unwrap
     headers := ((parts at: 2) at: 3)
     self assert: (headers at: 1) value equals: (Binary fromBytes: #(255, 254))
 
   testMalformedStatusLineIsError =>
-    result := self
-      stream: ("NOTHTTP" ++ self crlf ++ self crlf)
-      method: "GET"
-      ref: 0
+    result := self stream: ("NOTHTTP" ++ self crlf ++ self crlf) method: "GET" ref: 0
     self deny: result isOk
 
   testUnsupportedVersionIsError =>
-    result := self
-      stream: ("HTTP/9.9 200 OK" ++ self crlf ++ self crlf)
-      method: "GET"
-      ref: 0
+    result := self stream: ("HTTP/9.9 200 OK" ++ self crlf ++ self crlf) method: "GET" ref: 0
     self deny: result isOk
 
   testMalformedChunkSizeIsError =>
@@ -217,10 +180,7 @@ TestCase subclass: MintParseTest
       ++ self crlf
       ++ self crlf
       ++ "abc"
-    result := self
-      stream: raw
-      method: "GET"
-      ref: 0
+    result := self stream: raw method: "GET" ref: 0
     self deny: result isOk
 
   testTruncatedBodyIsError =>
@@ -237,11 +197,7 @@ TestCase subclass: MintParseTest
 
   testRequestOnClosedConnIsError =>
     conn := MintHTTP1 buffered: ""
-    result := conn
-      request: "GET"
-      target: "/"
-      headers: #()
-      body: ""
+    result := conn request: "GET" target: "/" headers: #() body: ""
     self deny: result isOk
 
   testUnknownRefIsError =>
@@ -258,10 +214,16 @@ TestCase subclass: MintParseTest
 
   testAlpnMatchProceeds =>
     offered := MintHTTP1 alpnOf: #{#alpn => #("http/1.1", "h2")}
-    self assert: (MintHTTP1 checkAlpn: (Result ok: (Binary fromIolist: "http/1.1")) offered: offered) isOk
+    self
+      assert: (MintHTTP1
+        checkAlpn: (Result ok: (Binary fromIolist: "http/1.1"))
+        offered: offered) isOk
 
   testAlpnAbsentProceeds =>
-    self assert: (MintHTTP1 checkAlpn: (Result error: #protocol_not_negotiated) offered: #("http/1.1")) isOk
+    self
+      assert: (MintHTTP1
+        checkAlpn: (Result error: #protocol_not_negotiated)
+        offered: #("http/1.1")) isOk
 
   testAlpnMismatchIsError =>
     offered := MintHTTP1 alpnOf: #{#alpn => #("http/1.1")}

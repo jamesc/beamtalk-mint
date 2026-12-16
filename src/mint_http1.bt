@@ -86,9 +86,7 @@ sealed typed Value subclass: MintHTTP1
   /// The user passes a List of Strings, default `defaultAlpn`.
   class alpnStringsOf: opts :: Dictionary(Symbol, Object) -> List(String) =>
     raw := opts at: #alpn ifAbsent: [^self defaultAlpn]
-    (raw isKindOf: List) ifFalse: [
-      Error signal: "alpn must be a List of Strings"
-    ]
+    (raw isKindOf: List) ifFalse: [Error signal: "alpn must be a List of Strings"]
     strings :: List(String) := raw
     strings
 
@@ -119,13 +117,12 @@ sealed typed Value subclass: MintHTTP1
   /// Open a cleartext connection. Answers `Result ok:` with the
   /// connected value, or `Result error:` with the Erlang reason.
   class connect: host :: String port: port :: Integer -> Result(MintHTTP1, Object) =>
-    self
-      connect: host
-      port: port
-      options: (Dictionary new)
+    self connect: host port: port options: (Dictionary new)
 
   /// Open a cleartext connection with options (`#timeout`).
-  class connect: host :: String port: port :: Integer options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP1, Object) =>
+  class connect: host :: String
+    port: port :: Integer
+    options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP1, Object) =>
     timeout := self timeoutOf: opts
     ip := self resolve: host
     ip isError ifTrue: [^ip]
@@ -151,7 +148,9 @@ sealed typed Value subclass: MintHTTP1
   /// `#verify_none`, `#alpn` default `#("http/1.1")`). The ALPN
   /// negotiation is checked: an unexpected protocol is an error, while
   /// no negotiation (a server without ALPN) proceeds as HTTP/1.1.
-  class connectTls: host :: String port: port :: Integer options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP1, Object) =>
+  class connectTls: host :: String
+    port: port :: Integer
+    options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP1, Object) =>
     timeout := self timeoutOf: opts
     verify := self verifyOf: opts
     alpn := self alpnStringsOf: opts
@@ -161,36 +160,29 @@ sealed typed Value subclass: MintHTTP1
     // and SNI omission for IP literals (BT-4551); `#verify_none`
     // stays the default via `verifyOf:`, so behavior is unchanged.
     @expect type
-    rawOpts :: List(Object) := Tls
-      clientOptions: host
-      alpn: alpn
-      verify: verify
-    sock := MintTlsSocket
-      connect: ip value
-      port: port
-      opts: rawOpts
-      timeout: timeout
+    rawOpts :: List(Object) := Tls clientOptions: host alpn: alpn verify: verify
+    sock := MintTlsSocket connect: ip value port: port opts: rawOpts timeout: timeout
     sock isError ifTrue: [^sock]
-    self
-      connectTlsOn: sock value
-      host: host
-      port: port
-      options: opts
+    self connectTlsOn: sock value host: host port: port options: opts
 
   /// Open a TLS connection over an already-connected socket: the
   /// out-of-tree path for clients that configure their own socket
   /// (e.g. with CA options `connectTls:` cannot take). Runs the ALPN
   /// check and answers the connection. An ALPN mismatch closes the
   /// socket and answers the error, mirroring `connectTls:`.
-  class connectTlsOn: sock :: MintTlsSocket host: host :: String port: port :: Integer options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP1, Object) =>
+  class connectTlsOn: sock :: MintTlsSocket
+    host: host :: String
+    port: port :: Integer
+    options: opts :: Dictionary(Symbol, Object) -> Result(MintHTTP1, Object) =>
     timeout := self timeoutOf: opts
     alpn := self alpnOf: opts
-    check := self checkAlpn: (MintHTTP1 bare: ((Erlang ssl) negotiated_protocol: (sock handle))) offered: alpn
-    check isError
-      ifTrue: [
-        sock close
-        ^check
-      ]
+    check := self
+      checkAlpn: (MintHTTP1 bare: ((Erlang ssl) negotiated_protocol: (sock handle)))
+      offered: alpn
+    check isError ifTrue: [
+      sock close
+      ^check
+    ]
     Result
       ok: (MintHTTP1
         socket: sock
@@ -208,9 +200,7 @@ sealed typed Value subclass: MintHTTP1
   /// `reason`, anything else (atoms, tuples) passes through, so live
   /// reasons compare with `=:=` instead of staying `RuntimeError`s.
   class bare: result :: Dynamic -> Result(Dynamic, Object) =>
-    result mapError: [:e |
-      (e isKindOf: Exception) ifTrue: [e reason] ifFalse: [e]
-    ]
+    result mapError: [:e | (e isKindOf: Exception) ifTrue: [e reason] ifFalse: [e]]
 
   /// Resolve a hostname (or IP literal) to an address tuple for
   /// `gen_tcp`/`ssl`, which only take tuples from Beamtalk (a String
@@ -228,13 +218,11 @@ sealed typed Value subclass: MintHTTP1
   /// negotiation (`#protocol_not_negotiated`, a server without ALPN)
   /// proceeds; any other transport error propagates; a negotiated
   /// protocol outside the offered list is an error.
-  class checkAlpn: neg :: Result(Dynamic, Object) offered: offered :: List(Binary) -> Result(Nil, Object) =>
-    neg isError
-      ifTrue: [
-        neg error =:= #protocol_not_negotiated ifTrue: [
-          ^Result ok: nil
-        ] ifFalse: [^neg]
-      ]
+  class checkAlpn: neg :: Result(Dynamic, Object)
+    offered: offered :: List(Binary) -> Result(Nil, Object) =>
+    neg isError ifTrue: [
+      neg error =:= #protocol_not_negotiated ifTrue: [^Result ok: nil] ifFalse: [^neg]
+    ]
     proto := neg value
     (offered anySatisfy: [:each | each =:= proto]) ifTrue: [^Result ok: nil]
     Result error: ("unexpected ALPN protocol: " ++ proto printString)
@@ -277,13 +265,12 @@ sealed typed Value subclass: MintHTTP1
   class splitLines: head :: Binary -> List(Binary) =>
     out :: List(Binary) := #()
     rest := head
-    [true]
-      whileTrue: [
-        at := rest indexOf: MintHTTP1 lineTerminator
-        at isNil ifTrue: [^out ++ #(rest)]
-        out := out ++ #((rest part: 0 size: (at - 1)))
-        rest := rest part: (at + 1) size: ((rest bitSize div: 8) - at - 1)
-      ]
+    [true] whileTrue: [
+      at := rest indexOf: MintHTTP1 lineTerminator
+      at isNil ifTrue: [^out ++ #(rest)]
+      out := out ++ #((rest part: 0 size: (at - 1)))
+      rest := rest part: (at + 1) size: ((rest bitSize div: 8) - at - 1)
+    ]
     out
 
   /// Binary as text: valid UTF-8 answers the String, anything else
@@ -318,12 +305,8 @@ sealed typed Value subclass: MintHTTP1
     nums size =:= 2 ifFalse: [^Result error: "malformed version"]
     major := self parseDecimal: (nums at: 1)
     minor := self parseDecimal: (nums at: 2)
-    (major isError or: [
-      minor isError
-    ]) ifTrue: [^Result error: "malformed version"]
-    supported := (major value =:= 1) and: [
-      (minor value =:= 0) or: [minor value =:= 1]
-    ]
+    (major isError or: [minor isError]) ifTrue: [^Result error: "malformed version"]
+    supported := (major value =:= 1) and: [(minor value =:= 0) or: [minor value =:= 1]]
     supported ifFalse: [^Result error: "unsupported version"]
     Result ok: {#http1, major value, minor value}
 
@@ -332,15 +315,13 @@ sealed typed Value subclass: MintHTTP1
   /// lines are skipped; a line without a colon is malformed.
   class parseHeaders: lines :: List(Binary) -> Result(List(MintHeader), Object) =>
     out :: List(MintHeader) := #()
-    lines
-      do: [:line |
-        (line bitSize div: 8) =:= 0
-          ifFalse: [
-            parsed := self parseHeader: line
-            parsed isError ifTrue: [^parsed]
-            out := out ++ #(parsed value)
-          ]
+    lines do: [:line |
+      (line bitSize div: 8) =:= 0 ifFalse: [
+        parsed := self parseHeader: line
+        parsed isError ifTrue: [^parsed]
+        out := out ++ #(parsed value)
       ]
+    ]
     Result ok: out
 
   /// Parse one `name: value` line.
@@ -348,17 +329,15 @@ sealed typed Value subclass: MintHTTP1
     at := line indexOf: (Binary fromIolist: ":")
     at isNil ifTrue: [^Result error: "malformed header line"]
     nameText := self stringOrOpaque: (line part: 0 size: at - 1)
-    (nameText isKindOf: String) ifFalse: [
-      ^Result error: "header name is not UTF-8"
-    ]
+    (nameText isKindOf: String) ifFalse: [^Result error: "header name is not UTF-8"]
     trimmed := nameText trim lowercase
     (trimmed bitSize div: 8) =:= 0 ifTrue: [^Result error: "empty header name"]
     raw := line part: at size: ((line bitSize div: 8) - at)
     value := self stringOrOpaque: raw
     Result
-      ok: (MintHeader name: trimmed value: ((value isKindOf: String) ifTrue: [
-        value trim
-      ] ifFalse: [self stripOws: raw]))
+      ok: (MintHeader
+        name: trimmed
+        value: ((value isKindOf: String) ifTrue: [value trim] ifFalse: [self stripOws: raw]))
 
   /// Strip ASCII spaces and tabs from both ends, byte-wise (for opaque
   /// non-UTF-8 header values, where `trim` cannot run).
@@ -371,17 +350,13 @@ sealed typed Value subclass: MintHTTP1
   class owsStart: bytes :: Binary at: i :: Integer -> Integer =>
     i >= (bytes bitSize div: 8) ifTrue: [^i]
     byte := bytes byteAt: i
-    ((byte =:= 32) or: [
-      byte =:= 9
-    ]) ifTrue: [self owsStart: bytes at: i + 1] ifFalse: [i]
+    ((byte =:= 32) or: [byte =:= 9]) ifTrue: [self owsStart: bytes at: i + 1] ifFalse: [i]
 
   /// One past the last index that is not a space or tab.
   class owsEnd: bytes :: Binary at: n :: Integer -> Integer =>
     n =:= 0 ifTrue: [^0]
     byte := bytes byteAt: n - 1
-    ((byte =:= 32) or: [
-      byte =:= 9
-    ]) ifTrue: [self owsEnd: bytes at: n - 1] ifFalse: [n]
+    ((byte =:= 32) or: [byte =:= 9]) ifTrue: [self owsEnd: bytes at: n - 1] ifFalse: [n]
 
   /// Parse a chunk-size line (`1a; ext=1`) into its Integer size.
   class parseChunkSize: line :: Binary -> Result(Integer, Object) =>
@@ -401,11 +376,9 @@ sealed typed Value subclass: MintHTTP1
       to: (text bitSize div: 8)
       do: [:i |
         byte := (text byteAt: (i - 1))
-        (byte >= 48 and: [
-          byte <= 57
-        ]) ifTrue: [
-          value := value * 10 + byte - 48
-        ] ifFalse: [^Result error: "not a decimal integer"]
+        (byte >= 48 and: [byte <= 57])
+          ifTrue: [value := value * 10 + byte - 48]
+          ifFalse: [^Result error: "not a decimal integer"]
       ]
     Result ok: value
 
@@ -418,9 +391,9 @@ sealed typed Value subclass: MintHTTP1
       do: [:i |
         byte := (text byteAt: (i - 1))
         digit := self hexValue: byte
-        digit isNil ifTrue: [
-          ^Result error: "not a hexadecimal integer"
-        ] ifFalse: [value := value * 16 + digit]
+        digit isNil
+          ifTrue: [^Result error: "not a hexadecimal integer"]
+          ifFalse: [value := value * 16 + digit]
       ]
     Result ok: value
 
@@ -464,7 +437,10 @@ sealed typed Value subclass: MintHTTP1
   ///   text); `host` and `content-length` are filled in when missing.
   /// - `body` — a String or Binary (empty sends `content-length: 0`,
   ///   keeping framing unambiguous).
-  request: method :: String target: target :: String headers: headers :: List(String) body: body :: TextOrBytes -> Result(Tuple, Object) =>
+  request: method :: String
+    target: target :: String
+    headers: headers :: List(String)
+    body: body :: TextOrBytes -> Result(Tuple, Object) =>
     self socket isNil ifTrue: [^Result error: #closed]
     self inFlightRef isNil ifFalse: [^Result error: #already_in_flight]
     upper := method uppercase
@@ -479,12 +455,11 @@ sealed typed Value subclass: MintHTTP1
         sent isError ifTrue: [^sent]
       ]
     framed := self framesBody: headers
-    framed
-      ifFalse: [
-        wire := body
-        sent := self sendLine: "content-length: " ++ (wire bitSize div: 8) printString
-        sent isError ifTrue: [^sent]
-      ]
+    framed ifFalse: [
+      wire := body
+      sent := self sendLine: "content-length: " ++ (wire bitSize div: 8) printString
+      sent isError ifTrue: [^sent]
+    ]
     sent := self send: MintHTTP1 crlf
     sent isError ifTrue: [^sent]
     sent := self send: body
@@ -493,27 +468,23 @@ sealed typed Value subclass: MintHTTP1
     Result ok: {((self withNextRef: ref + 1) withInFlightRef: ref) withInFlightMethod: upper, ref}
 
   /// Send one header line (the CRLF is added).
-  sendLine: line :: String -> Result(Nil, Object) =>
-    self send: line ++ MintHTTP1 crlf
+  sendLine: line :: String -> Result(Nil, Object) => self send: line ++ MintHTTP1 crlf
 
   /// Whether the caller already framed the body: any line starting
   /// (case-insensitively) with `content-length:` or
   /// `transfer-encoding:`.
   framesBody: headers :: List(String) -> Boolean =>
-    headers
-      anySatisfy: [:line |
-        (line lowercase startsWith: "content-length:") or: [
-          line lowercase startsWith: "transfer-encoding:"
-        ]
+    headers anySatisfy: [:line |
+      (line lowercase startsWith: "content-length:") or: [
+        line lowercase startsWith: "transfer-encoding:"
       ]
+    ]
 
   /// The `host` header value: the host, plus the port when non-default.
   hostHeader -> String =>
     host := MintHTTP1 bracketHost: self host
     default := self transport =:= #tls ifTrue: [443] ifFalse: [80]
-    self port =:= default ifTrue: [
-      ^host
-    ] ifFalse: [^host ++ ":" ++ self port printString]
+    self port =:= default ifTrue: [^host] ifFalse: [^host ++ ":" ++ self port printString]
 
   /// Send bytes on this connection's socket. A closed connection
   /// answers `#closed` (request: guards this first; the check keeps
@@ -541,17 +512,12 @@ sealed typed Value subclass: MintHTTP1
     version := head value at: 2
     status := head value at: 3
     headers := head value at: 4
-    body := conn
-      readBody: status
-      headers: headers
-      ms: ms
+    body := conn readBody: status headers: headers ms: ms
     body isError ifTrue: [^body]
     conn2 := body value at: 1
     bytes := body value at: 2
     parts :: List(Tuple) := #({#status, ref, status}, {#headers, ref, headers})
-    (bytes bitSize div: 8) > 0 ifTrue: [
-      parts := parts ++ #({#data, ref, bytes})
-    ]
+    (bytes bitSize div: 8) > 0 ifTrue: [parts := parts ++ #({#data, ref, bytes})]
     parts := parts ++ #({#done, ref})
     idle := (conn2 withInFlightRef: nil) withInFlightMethod: ""
     Result ok: {(idle withClosedWhen: version headers: headers), parts}
@@ -566,12 +532,11 @@ sealed typed Value subclass: MintHTTP1
   /// Answers `Result ok:` with `{conn, version, status, headers}`.
   readHead: ms :: Integer -> Result(Tuple, Object) =>
     found := self buffer indexOf: MintHTTP1 headTerminator
-    found isNil
-      ifTrue: [
-        chunk := self recv: ms
-        chunk isError ifTrue: [^chunk]
-        ^(self withBuffer: (self buffer concat: chunk value)) readHead: ms
-      ]
+    found isNil ifTrue: [
+      chunk := self recv: ms
+      chunk isError ifTrue: [^chunk]
+      ^(self withBuffer: (self buffer concat: chunk value)) readHead: ms
+    ]
     head := self buffer part: 0 size: (found - 1)
     rest := self buffer part: (found + 3) size: ((self buffer bitSize div: 8) - found - 3)
     parsed := MintHTTP1 parseHead: head
@@ -581,26 +546,21 @@ sealed typed Value subclass: MintHTTP1
     headers := parsed value at: 3
     conn := self withBuffer: rest
     (status >= 100 and: [status < 200]) ifTrue: [^conn readHead: ms]
-    status =:= 101 ifTrue: [
-      ^Result error: "101 switching protocols unsupported"
-    ]
+    status =:= 101 ifTrue: [^Result error: "101 switching protocols unsupported"]
     Result ok: {conn, version, status, headers}
 
   // ===== Body framing =====
 
   /// Read the response body per the request method, status and headers.
   /// Answers `Result ok:` with `{conn, body}`.
-  readBody: status :: Integer headers: headers :: List(MintHeader) ms: ms :: Integer -> Result(Tuple, Object) =>
+  readBody: status :: Integer
+    headers: headers :: List(MintHeader)
+    ms: ms :: Integer -> Result(Tuple, Object) =>
     noBody := (self inFlightMethod =:= "HEAD") or: [
-      (status =:= 204 or: [
-        status =:= 304
-      ]) or: [status >= 100 and: [status < 200]]
+      (status =:= 204 or: [status =:= 304]) or: [status >= 100 and: [status < 200]]
     ]
     noBody ifTrue: [^Result ok: {self, (Binary fromBytes: #())}]
-    (self
-      headerToken: headers
-      name: "transfer-encoding"
-      token: "chunked") ifTrue: [
+    (self headerToken: headers name: "transfer-encoding" token: "chunked") ifTrue: [
       ^self readChunked: (Binary fromBytes: #()) ms: ms
     ]
     length := self contentLength: headers
@@ -631,21 +591,17 @@ sealed typed Value subclass: MintHTTP1
   /// `+10` or `-0`, per Bandit's rule).
   contentLength: headers :: List(MintHeader) -> Result(Object, Object) =>
     found := nil
-    headers
-      do: [:h |
-        h name =:= "content-length"
-          ifTrue: [
-            parsed := MintHTTP1 parseDecimal: (self headerText: h value)
-            parsed isError ifTrue: [^parsed]
-            found isNil
-              ifTrue: [found := parsed value]
-              ifFalse: [
-                found =:= parsed value ifFalse: [
-                  ^Result error: "conflicting content-length values"
-                ]
-              ]
+    headers do: [:h |
+      h name =:= "content-length" ifTrue: [
+        parsed := MintHTTP1 parseDecimal: (self headerText: h value)
+        parsed isError ifTrue: [^parsed]
+        found isNil
+          ifTrue: [found := parsed value]
+          ifFalse: [
+            found =:= parsed value ifFalse: [^Result error: "conflicting content-length values"]
           ]
       ]
+    ]
     Result ok: found
 
   /// A header value as text for parsing: Strings as they are, opaque
@@ -660,10 +616,10 @@ sealed typed Value subclass: MintHTTP1
   /// connection past its end) answers a truncation error.
   readExactly: n :: Integer ms: ms :: Integer -> Result(Tuple, Object) =>
     have := (self buffer bitSize div: 8)
-    have >= n
-      ifTrue: [
-        ^Result ok: {self withBuffer: (self buffer part: n size: (have - n)), self buffer part: 0 size: n}
-      ]
+    have >= n ifTrue: [
+      ^Result
+        ok: {self withBuffer: (self buffer part: n size: (have - n)), self buffer part: 0 size: n}
+    ]
     chunk := self recv: ms
     chunk isError ifTrue: [^chunk]
     (self withBuffer: (self buffer concat: chunk value)) readExactly: n ms: ms
@@ -683,64 +639,57 @@ sealed typed Value subclass: MintHTTP1
     tail := (data value at: 1) readExactly: 2 ms: ms
     tail isError ifTrue: [^tail]
     crlf := tail value at: 2
-    (crlf =:= MintHTTP1 lineTerminator) ifFalse: [
-      ^Result error: "malformed chunked body"
-    ]
+    (crlf =:= MintHTTP1 lineTerminator) ifFalse: [^Result error: "malformed chunked body"]
     (tail value at: 1) readChunked: (body concat: (data value at: 2)) ms: ms
 
   /// Read one CRLF-terminated line (without the CRLF), pumping `recv`
   /// as needed. Answers `Result ok:` with `{conn, line}`.
   readLine: ms :: Integer -> Result(Tuple, Object) =>
     found := self buffer indexOf: MintHTTP1 lineTerminator
-    found isNil
-      ifTrue: [
-        chunk := self recv: ms
-        chunk isError ifTrue: [^chunk]
-        ^(self withBuffer: (self buffer concat: chunk value)) readLine: ms
-      ]
+    found isNil ifTrue: [
+      chunk := self recv: ms
+      chunk isError ifTrue: [^chunk]
+      ^(self withBuffer: (self buffer concat: chunk value)) readLine: ms
+    ]
     found > 129 ifTrue: [^Result error: "line too long"]
-    Result ok: {self withBuffer: (self buffer part: (found + 1) size: ((self buffer bitSize div: 8) - found - 1)), self buffer part: 0 size: (found - 1)}
+    Result
+      ok: {
+        self
+          withBuffer: (self buffer
+            part: (found + 1)
+            size: ((self buffer bitSize div: 8) - found - 1)),
+        self buffer part: 0 size: (found - 1)
+      }
 
   /// Consume trailer lines through the empty line, discarding them.
   readTrailers: ms :: Integer body: body :: Binary -> Result(Tuple, Object) =>
     line := self readLine: ms
     line isError ifTrue: [^line]
     rest := line value at: 2
-    (rest bitSize div: 8) =:= 0 ifTrue: [
-      ^Result ok: {line value at: 1, body}
-    ] ifFalse: [^(line value at: 1) readTrailers: ms body: body]
+    (rest bitSize div: 8) =:= 0
+      ifTrue: [^Result ok: {line value at: 1, body}]
+      ifFalse: [^(line value at: 1) readTrailers: ms body: body]
 
   /// Read until the server closes: the close-delimited framing for
   /// responses without length or encoding. `#closed` ends the body;
   /// any other transport error propagates.
   readUntilClose: body :: Binary ms: ms :: Integer -> Result(Tuple, Object) =>
     chunk := self recv: ms
-    chunk isError
-      ifTrue: [
-        chunk error =:= #closed ifTrue: [
-          ^Result ok: {self close, body}
-        ] ifFalse: [^chunk]
-      ]
+    chunk isError ifTrue: [
+      chunk error =:= #closed ifTrue: [^Result ok: {self close, body}] ifFalse: [^chunk]
+    ]
     (self withBuffer: (Binary fromBytes: #())) readUntilClose: (body concat: chunk value) ms: ms
 
   /// Close the connection when the response demands it: `connection:
   /// close`, or HTTP/1.0 without `connection: keep-alive`.
   withClosedWhen: version :: Tuple headers: headers :: List(MintHeader) -> MintHTTP1 =>
-    closing := self
-      headerToken: headers
-      name: "connection"
-      token: "close"
-    closing
-      ifFalse: [
-        major := version at: 2
-        minor := version at: 3
-        (major =:= 1 and: [minor =:= 0])
-          ifTrue: [
-            closing := (self
-              headerToken: headers
-              name: "connection"
-              token: "keep-alive") not
-          ]
+    closing := self headerToken: headers name: "connection" token: "close"
+    closing ifFalse: [
+      major := version at: 2
+      minor := version at: 3
+      (major =:= 1 and: [minor =:= 0]) ifTrue: [
+        closing := (self headerToken: headers name: "connection" token: "keep-alive") not
       ]
+    ]
     closing ifFalse: [^self]
     self close

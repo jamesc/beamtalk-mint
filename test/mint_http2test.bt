@@ -23,11 +23,7 @@ TestCase subclass: MintHTTP2Test
 
   get: target spec: spec =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: target
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: target headers: #() body: "") unwrap
     (self.srv serveNext: spec) unwrap
     (live stream: ref timeout: 5000) unwrap
 
@@ -51,17 +47,9 @@ TestCase subclass: MintHTTP2Test
 
   testRefsAreClientStreamIds =>
     conn := self connect
-    {live, one} := (conn
-      request: "GET"
-      target: "/a"
-      headers: #()
-      body: "") unwrap
+    {live, one} := (conn request: "GET" target: "/a" headers: #() body: "") unwrap
     self assert: one equals: 1
-    {live2, three} := (live
-      request: "GET"
-      target: "/b"
-      headers: #()
-      body: "") unwrap
+    {live2, three} := (live request: "GET" target: "/b" headers: #() body: "") unwrap
     self assert: three equals: 3
     self assert: live2 openRequestCount equals: 2
     (self.srv serveNext: {#resp, 200, #(), "a"}) unwrap
@@ -74,21 +62,9 @@ TestCase subclass: MintHTTP2Test
 
   testConcurrentStreamsShareAConnection =>
     conn := self connect
-    {c1, one} := (conn
-      request: "GET"
-      target: "/one"
-      headers: #()
-      body: "") unwrap
-    {c2, three} := (c1
-      request: "GET"
-      target: "/three"
-      headers: #()
-      body: "") unwrap
-    {live, five} := (c2
-      request: "GET"
-      target: "/five"
-      headers: #()
-      body: "") unwrap
+    {c1, one} := (conn request: "GET" target: "/one" headers: #() body: "") unwrap
+    {c2, three} := (c1 request: "GET" target: "/three" headers: #() body: "") unwrap
+    {live, five} := (c2 request: "GET" target: "/five" headers: #() body: "") unwrap
     self assert: live openRequestCount equals: 3
     (self.srv serveNext: {#resp, 200, #(), "one"}) unwrap
     (self.srv serveNext: {#resp, 200, #(), "three"}) unwrap
@@ -105,11 +81,7 @@ TestCase subclass: MintHTTP2Test
 
   testPostEchoesBody =>
     conn := self connect
-    {live, ref} := (conn
-      request: "POST"
-      target: "/echo"
-      headers: #()
-      body: "beamtalk") unwrap
+    {live, ref} := (conn request: "POST" target: "/echo" headers: #() body: "beamtalk") unwrap
     served := (self.srv serveNext: #echo) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: (self bodyOf: parts) equals: "beamtalk"
@@ -120,18 +92,15 @@ TestCase subclass: MintHTTP2Test
 
   testRequestHeadersReachServer =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/headers"
-      headers: #("x-echo: ping")
-      body: "") unwrap
+    {
+      live,
+      ref
+    } := (conn request: "GET" target: "/headers" headers: #("x-echo: ping") body: "") unwrap
     served := (self.srv serveNext: {#resp, 200, #(), "ok"}) unwrap
     {_ignored, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
     seen := false
-    (served at: 3) do: [:h |
-      (h name =:= "x-echo" and: [h value =:= "ping"]) ifTrue: [seen := true]
-    ]
+    (served at: 3) do: [:h | (h name =:= "x-echo" and: [h value =:= "ping"]) ifTrue: [seen := true]]
     self assert: seen
     live close
 
@@ -154,11 +123,7 @@ TestCase subclass: MintHTTP2Test
 
   testResetStreamAnswersReset =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/reset"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/reset" headers: #() body: "") unwrap
     (self.srv serveNext: {#rst, 8}) unwrap
     result := live stream: ref timeout: 5000
     self deny: result isOk
@@ -167,11 +132,7 @@ TestCase subclass: MintHTTP2Test
 
   testPingIsAcknowledged =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/ping"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/ping" headers: #() body: "") unwrap
     (self.srv pingThenServe: {#resp, 200, #(), "hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -182,11 +143,7 @@ TestCase subclass: MintHTTP2Test
   testClientPingRoundTrip =>
     conn := self connect
     pinged := (conn ping: (Binary fromBytes: #(9, 9, 9, 9, 9, 9, 9, 9))) unwrap
-    {live, ref} := (pinged
-      request: "GET"
-      target: "/ping"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (pinged request: "GET" target: "/ping" headers: #() body: "") unwrap
     (self.srv serveNext: {#resp, 200, #(), "hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -204,11 +161,7 @@ TestCase subclass: MintHTTP2Test
 
   testCancelDropsStream =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/slow"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/slow" headers: #() body: "") unwrap
     cancelled := (live cancel: ref) unwrap
     self assert: (cancelled stream: ref timeout: 1000) error equals: #unknown_ref
     (self.srv pollFrame) unwrap
@@ -223,31 +176,19 @@ TestCase subclass: MintHTTP2Test
 
   testGoawayStopsNewRequests =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/bye"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/bye" headers: #() body: "") unwrap
     (self.srv goawayThenServe: 1 spec: {#resp, 200, #(), "hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
     self deny: done isOpen
-    refused := done
-      request: "GET"
-      target: "/late"
-      headers: #()
-      body: ""
+    refused := done request: "GET" target: "/late" headers: #() body: ""
     self deny: refused isOk
     self assert: refused error equals: #closed
     done close
 
   testGoawayRefusesFreshStreamFast =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/gone"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/gone" headers: #() body: "") unwrap
     (self.srv goawayThenServe: 0 spec: {#resp, 200, #(), "hi"}) unwrap
     result := live stream: ref timeout: 5000
     self deny: result isOk
@@ -265,11 +206,7 @@ TestCase subclass: MintHTTP2Test
 
   testDataBeforeHeadersDies =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/data-first"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/data-first" headers: #() body: "") unwrap
     (self.srv serveNext: {#dataFirst, "oops"}) unwrap
     result := live stream: ref timeout: 5000
     self deny: result isOk
@@ -280,11 +217,7 @@ TestCase subclass: MintHTTP2Test
 
   testWindowOverflowDies =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/overflow"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/overflow" headers: #() body: "") unwrap
     (self.srv windowUpdateThenServe: 2147483647 spec: {#resp, 200, #(), "hi"}) unwrap
     result := live stream: ref timeout: 5000
     self deny: result isOk
@@ -296,11 +229,7 @@ TestCase subclass: MintHTTP2Test
 
   testOversizeFrameHeaderDiesWithFrameSizeError =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/oversize"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/oversize" headers: #() body: "") unwrap
     // The server sends only the 9-byte header of a 16 MB frame and stalls:
     // the client must not wait for the payload.
     (self.srv serveNext: {#oversize}) unwrap
@@ -315,21 +244,13 @@ TestCase subclass: MintHTTP2Test
   /// A frame with a wrong-size payload, as raw wire bytes.
   wireFrame: type :: Integer sid: sid :: Integer size: n :: Integer -> Binary =>
     payload := (Binary fromBytes: #(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0)) part: 0 size: n
-    (MintH2Frame
-      header: n
-      type: type
-      flags: 0
-      streamId: sid) concat: payload
+    (MintH2Frame header: n type: type flags: 0 streamId: sid) concat: payload
 
   /// Send `wire` as the response to a request and answer the failed
   /// stream result and the next frame the server sees.
   badSizeConnectionError: wire :: Binary =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/badsize"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/badsize" headers: #() body: "") unwrap
     (self.srv serveNext: {#raw, wire}) unwrap
     result := live stream: ref timeout: 5000
     self deny: result isOk
@@ -339,53 +260,26 @@ TestCase subclass: MintHTTP2Test
     live close
 
   testWrongSizePingDiesWithFrameSizeError =>
-    self
-      badSizeConnectionError: (self
-        wireFrame: 6
-        sid: 0
-        size: 7)
+    self badSizeConnectionError: (self wireFrame: 6 sid: 0 size: 7)
 
   testWrongSizeWindowUpdateDiesWithFrameSizeError =>
-    self
-      badSizeConnectionError: (self
-        wireFrame: 8
-        sid: 1
-        size: 3)
+    self badSizeConnectionError: (self wireFrame: 8 sid: 1 size: 3)
 
   testWrongSizeRstStreamDiesWithFrameSizeError =>
-    self
-      badSizeConnectionError: (self
-        wireFrame: 3
-        sid: 1
-        size: 5)
+    self badSizeConnectionError: (self wireFrame: 3 sid: 1 size: 5)
 
   testMisalignedSettingsDiesWithFrameSizeError =>
-    self
-      badSizeConnectionError: (self
-        wireFrame: 4
-        sid: 0
-        size: 7)
+    self badSizeConnectionError: (self wireFrame: 4 sid: 0 size: 7)
 
   testSettingsAckWithPayloadDiesWithFrameSizeError =>
     self
-      badSizeConnectionError: ((MintH2Frame
-        header: 6
-        type: 4
-        flags: 1
-        streamId: 0) concat: (Binary fromBytes: #(0, 3, 0, 0, 0, 100)))
+      badSizeConnectionError: ((MintH2Frame header: 6 type: 4 flags: 1 streamId: 0)
+        concat: (Binary fromBytes: #(0, 3, 0, 0, 0, 100)))
 
   testWrongSizePriorityResetsStreamOnly =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/badprio"
-      headers: #()
-      body: "") unwrap
-    (self.srv
-      serveNext: {#raw, (self
-        wireFrame: 2
-        sid: ref
-        size: 4)}) unwrap
+    {live, ref} := (conn request: "GET" target: "/badprio" headers: #() body: "") unwrap
+    (self.srv serveNext: {#raw, (self wireFrame: 2 sid: ref size: 4)}) unwrap
     result := live stream: ref timeout: 5000
     self deny: result isOk
     self assert: result error equals: {#reset, 6}
@@ -398,17 +292,10 @@ TestCase subclass: MintHTTP2Test
 
   testWrongSizePriorityOnUnknownStreamIsDropped =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/idleprio"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/idleprio" headers: #() body: "") unwrap
     // PRIORITY on an idle stream is legal: no RST_STREAM goes out, and
     // the peer's own reset (code 0) that follows is what the stream sees.
-    bad := (self
-      wireFrame: 2
-      sid: 99
-      size: 4) concat: (MintH2Frame rstStream: ref code: 0)
+    bad := (self wireFrame: 2 sid: 99 size: 4) concat: (MintH2Frame rstStream: ref code: 0)
     (self.srv serveNext: {#raw, bad}) unwrap
     result := live stream: ref timeout: 5000
     self assert: result error equals: {#reset, 0}
@@ -416,22 +303,11 @@ TestCase subclass: MintHTTP2Test
 
   testWrongSizePriorityOnResetStreamIsNotAnsweredTwice =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/one"
-      headers: #()
-      body: "") unwrap
-    {live2, other} := (live
-      request: "GET"
-      target: "/two"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/one" headers: #() body: "") unwrap
+    {live2, other} := (live request: "GET" target: "/two" headers: #() body: "") unwrap
     // Two wrong-size PRIORITYs on `other`, then a peer reset ends the
     // wait on `ref`. Only the first PRIORITY earns a RST_STREAM.
-    bad := self
-      wireFrame: 2
-      sid: other
-      size: 4
+    bad := self wireFrame: 2 sid: other size: 4
     wire := (bad concat: bad) concat: (MintH2Frame rstStream: ref code: 0)
     (self.srv serveNext: {#raw, wire}) unwrap
     result := live2 stream: ref timeout: 5000
@@ -455,11 +331,7 @@ TestCase subclass: MintHTTP2Test
 
   testPushPromiseDies =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/push"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/push" headers: #() body: "") unwrap
     (self.srv serveNext: {#push}) unwrap
     result := live stream: ref timeout: 5000
     self deny: result isOk
@@ -470,11 +342,7 @@ TestCase subclass: MintHTTP2Test
 
   testInterimThenFinal =>
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/interim"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/interim" headers: #() body: "") unwrap
     (self.srv serveNext: {#respInterim, 103, 200, #(), "final"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -483,11 +351,7 @@ TestCase subclass: MintHTTP2Test
 
   testPseudoHeaderRejected =>
     conn := self connect
-    result := conn
-      request: "GET"
-      target: "/evil"
-      headers: #(":path: /evil")
-      body: ""
+    result := conn request: "GET" target: "/evil" headers: #(":path: /evil") body: ""
     self deny: result isOk
     self assert: result error equals: "pseudo-headers are set by the client"
     conn close
@@ -495,16 +359,8 @@ TestCase subclass: MintHTTP2Test
   testMaxConcurrentStreamsRefuses =>
     self.srv setServerSettings: #{#max_concurrent_streams => 1}
     conn := self connect
-    {live, one} := (conn
-      request: "GET"
-      target: "/a"
-      headers: #()
-      body: "") unwrap
-    refused := live
-      request: "GET"
-      target: "/b"
-      headers: #()
-      body: ""
+    {live, one} := (conn request: "GET" target: "/a" headers: #() body: "") unwrap
+    refused := live request: "GET" target: "/b" headers: #() body: ""
     self deny: refused isOk
     self assert: refused error equals: #too_many_streams
     (self.srv serveNext: {#resp, 200, #(), "a"}) unwrap
@@ -530,11 +386,7 @@ TestCase subclass: MintHTTP2Test
   testBigDownloadSendsWindowUpdate =>
     big := self grow: (Binary fromBytes: #(65)) times: 16
     conn := self connect
-    {live, ref} := (conn
-      request: "GET"
-      target: "/big"
-      headers: #()
-      body: "") unwrap
+    {live, ref} := (conn request: "GET" target: "/big" headers: #() body: "") unwrap
     (self.srv serveNext: {#resp, 200, #(), big}) unwrap
     {done, parts} := (live stream: ref timeout: 10000) unwrap
     self assert: (((parts at: 3) at: 3) size) equals: 65536
@@ -547,25 +399,17 @@ TestCase subclass: MintHTTP2Test
     self.srv setServerSettings: #{#initial_window_size => 100}
     big := self grow: (Binary fromBytes: #(66)) times: 8
     conn := self connect
-    {live, ref} := (conn
-      request: "POST"
-      target: "/echo"
-      headers: #()
-      body: big) unwrap
+    {live, ref} := (conn request: "POST" target: "/echo" headers: #() body: big) unwrap
     self.srv serveNextAsync: #echo!
     {done, parts} := (live stream: ref timeout: 10000) unwrap
     self assert: (((parts at: 3) at: 3) size) equals: 256
     frames := self.srv receivedFrames
     datas := #()
-    frames
-      do: [:tag |
-        (tag isKindOf: Tuple)
-          ifTrue: [
-            ((tag at: 1) =:= #data and: [
-              (tag at: 3) > 0
-            ]) ifTrue: [datas := datas ++ #(tag)]
-          ]
+    frames do: [:tag |
+      (tag isKindOf: Tuple) ifTrue: [
+        ((tag at: 1) =:= #data and: [(tag at: 3) > 0]) ifTrue: [datas := datas ++ #(tag)]
       ]
+    ]
     self assert: datas size equals: 3
     datas do: [:tag | self assert: ((tag at: 3) <= 100)]
     done close
@@ -577,15 +421,8 @@ TestCase subclass: MintHTTP2Test
       keyfile: "test/fixtures/key.pem"
       alpn: #("h2")) unwrap
     server acceptHandshake!
-    conn := (MintHTTP2
-      connectTls: "127.0.0.1"
-      port: port
-      options: (Dictionary new)) unwrap
-    {live, ref} := (conn
-      request: "GET"
-      target: "/tls"
-      headers: #()
-      body: "") unwrap
+    conn := (MintHTTP2 connectTls: "127.0.0.1" port: port options: (Dictionary new)) unwrap
+    {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
     (server serveNext: {#resp, 200, #(), "tls-hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
     self assert: ((parts at: 1) at: 3) equals: 200
@@ -600,9 +437,6 @@ TestCase subclass: MintHTTP2Test
       keyfile: "test/fixtures/key.pem"
       alpn: #("http/1.1")) unwrap
     server acceptNext!
-    result := MintHTTP2
-      connectTls: "127.0.0.1"
-      port: port
-      options: (Dictionary new)
+    result := MintHTTP2 connectTls: "127.0.0.1" port: port options: (Dictionary new)
     self deny: result isOk
     server shutdown
