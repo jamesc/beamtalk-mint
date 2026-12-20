@@ -1,0 +1,165 @@
+// Copyright 2026 mint authors
+// SPDX-License-Identifier: Apache-2.0
+
+/// Arbitraries for the property tests (ADR 0163, decision 6: a library's
+/// domain generators live in its own `test/`). The simplest value of each is
+/// its first alternative, so a failing case shrinks toward the shortest,
+/// plainest input.
+Object subclass: MintArbitrary
+
+  /// A byte that is an ASCII decimal digit.
+  class digit -> Arbitrary(Integer) => Arbitrary integerFrom: 48 to: 57
+
+  /// A byte that is an ASCII hex digit, in either case.
+  class hexDigit -> Arbitrary(Integer) =>
+    Arbitrary elements: #(
+      48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 65, 66, 67, 68, 69, 70
+    )
+
+  /// A non-negative integer, mostly small, sometimes large.
+  class count -> Arbitrary(Object) =>
+    Arbitrary frequency: {
+      {3, Arbitrary integerFrom: 0 to: 1000},
+      {1, Arbitrary integerFrom: 0 to: 100000000000000000000}
+    }
+
+  /// 0 to 3 leading `0` bytes, which `parseDecimal:` and `parseChunkSize:` must accept.
+  class zeros -> Arbitrary(Binary) =>
+    (Arbitrary listOf: (Arbitrary constant: 48) maxSize: 3) map: [:z | Binary fromBytes: z]
+
+  /// 1 to 18 bytes: mostly digits, hex letters, `;`, space, `x`, `+`, `-` and tab, so a
+  /// parser sees near-numbers, with some arbitrary bytes mixed in.
+  class numberish -> Arbitrary(Binary) =>
+    byte :: Arbitrary(Integer) := Arbitrary frequency: {
+      {4, Arbitrary elements: #(48, 49, 55, 57, 97, 102, 65, 70, 71, 59, 32, 120, 43, 45, 9)},
+      {1, Arbitrary byte}
+    }
+    (Arbitrary listOf: byte minSize: 1 maxSize: 18) map: [:b | Binary fromBytes: b]
+
+  /// A chunk extension: nothing, or `;name=value`.
+  class extension -> Arbitrary(String) =>
+    Arbitrary elements: #("", ";a=1", "; ext=yes", ";x", " ;q=""v""")
+
+  /// A header name of 1 to 8 letters and hyphens, in mixed case.
+  class headerName -> Arbitrary(String) =>
+    (Arbitrary
+      listOf: (Arbitrary elements: #(97, 98, 99, 120, 121, 122, 65, 66, 90, 45))
+      minSize: 1
+      maxSize: 8
+    )
+      map: [:b | Binary fromBytes: b |> asStringUnchecked]
+
+  /// A header value of 0 to 12 printable ASCII characters. Surrounding
+  /// whitespace is added by `headerLine`, so the value's own ends are
+  /// non-blank and the parsed value is exactly this.
+  class headerValue -> Arbitrary(String) =>
+    (Arbitrary listOf: (Arbitrary integerFrom: 33 to: 126) maxSize: 12)
+      map: [:b | Binary fromBytes: b |> asStringUnchecked]
+
+  /// A `{name, value}` header pair.
+  class header -> Arbitrary(Tuple) =>
+    Arbitrary tuple: {self headerName, self headerValue}
+
+  /// An HTTP/1 status code, 200 first.
+  class status -> Arbitrary(Object) =>
+    Arbitrary frequency: {
+      {4, Arbitrary elements: #(200, 404, 500, 201, 301)},
+      {
+        1,
+        (Arbitrary integerFrom: 200 to: 599) map: [:n |
+          // 204 and 304 never carry a body, so they would change the framing under test.
+          (n =:= 204 or: [n =:= 304]) ifTrue: [200] ifFalse: [n]
+        ]
+      }
+    }
+
+  /// A response body of 0 to 40 bytes.
+  class body -> Arbitrary(Binary) => Arbitrary binaryMaxSize: 40
+
+  /// How a response frames its body.
+  class framing -> Arbitrary(Symbol) =>
+    Arbitrary elements: #(#length, #chunked, #close)
+
+  /// A response: `{status, headers, framing, body, chunkSizes}`. `chunkSizes`
+  /// are the chunk lengths a chunked body is cut into (cycled).
+  class response -> Arbitrary(Tuple) =>
+    Arbitrary tuple: {
+      self status,
+      Arbitrary listOf: self header maxSize: 3,
+      self framing,
+      self body,
+      Arbitrary listOf: (Arbitrary integerFrom: 1 to: 8) minSize: 1 maxSize: 4
+    }
+
+  /// A stream id a client can see: 1 to 2^31-1.
+  class streamId -> Arbitrary(Object) =>
+    Arbitrary frequency: {
+      {3, Arbitrary integerFrom: 1 to: 100},
+      {1, Arbitrary integerFrom: 1 to: 2147483647}
+    }
+
+  /// Header-block bytes, 0 to 40.
+  class fragment -> Arbitrary(Binary) => Arbitrary binaryMaxSize: 40
+
+  /// A PING payload: exactly 8 bytes.
+  class pingPayload -> Arbitrary(Binary) =>
+    (Arbitrary listOf: Arbitrary byte minSize: 8 maxSize: 8) map: [:b | Binary fromBytes: b]
+
+  /// An HTTP/2 error code.
+  class errorCode -> Arbitrary(Integer) =>
+    Arbitrary integerFrom: 0 to: 4294967295
+
+  /// A WINDOW_UPDATE increment: 1 to 2^31-1.
+  class increment -> Arbitrary(Integer) =>
+    Arbitrary integerFrom: 1 to: 2147483647
+
+  // ===== Wire text =====
+
+  /// A head's text: status line, then header lines padded with blanks around the value.
+  class headText: status :: Integer headers: headers :: List(Tuple) -> String =>
+    lines := "HTTP/1.1 " ++ status printString ++ " X" ++ MintHTTP1 crlf
+    headers do: [:h | lines := lines ++ (h at: 1) ++ ":  " ++ (h at: 2) ++ " \t" ++ MintHTTP1 crlf]
+    lines
+
+  /// The smaller of `want` and `left`.
+  class cut: want :: Integer of: left :: Integer -> Integer =>
+    want < left ifTrue: [want] ifFalse: [left]
+
+  /// `n` in lowercase hexadecimal.
+  class hex: n :: Integer -> String =>
+    (Binary fromIolist: ((Erlang erlang) integer_to_binary: n with: 16)) asStringUnchecked
+
+  /// `body` as chunked transfer coding, cut at `sizes` (cycled), ending with the zero chunk.
+  class chunked: body :: Binary sizes: sizes :: List(Integer) -> Binary =>
+    out := Binary fromBytes: #()
+    at := 0
+    i := 0
+    [at < body size] whileTrue: [
+      take := self cut: (sizes at: (i % sizes size) + 1) of: (body size - at)
+      line := Binary fromIolist: (self hex: take) ++ MintHTTP1 crlf
+      out := ((out concat: line) concat: (body part: at size: take))
+        concat: MintHTTP1 lineTerminator
+      at := at + take
+      i := i + 1
+    ]
+    out concat: (Binary fromIolist: "0" ++ MintHTTP1 crlf ++ MintHTTP1 crlf)
+
+  /// The bytes a server sends for a `response` spec.
+  class wireOf: spec :: Tuple -> Binary =>
+    {status, headers, framing, body, sizes} := spec
+    head := self headText: status headers: headers
+    framing match: [
+      #length ->
+        (Binary fromIolist: head ++ "content-length: " ++ body size printString ++ MintHTTP1 crlf
+          ++ MintHTTP1 crlf
+        ) concat: body;
+      #chunked ->
+        (Binary fromIolist: head ++ "transfer-encoding: chunked" ++ MintHTTP1 crlf ++ MintHTTP1 crlf
+        ) concat: (self chunked: body sizes: sizes);
+      _ -> (Binary fromIolist: head ++ MintHTTP1 crlf) concat: body
+    ]
+
+  /// `{spec, chunks}`: a response and the reads that deliver it, cut anywhere.
+  class splitResponse -> Arbitrary(Tuple) =>
+    self response
+      bind: [:spec | (Arbitrary splitsOf: (self wireOf: spec)) map: [:chunks | {spec, chunks}]]

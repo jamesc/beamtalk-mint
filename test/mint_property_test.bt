@@ -1,0 +1,244 @@
+// Copyright 2026 mint authors
+// SPDX-License-Identifier: Apache-2.0
+
+/// Property tests (ADR 0163) for the HTTP/1 parse helpers, the HTTP/2 frame
+/// codec, and split invariance: a response parses the same however its bytes
+/// are split across reads. Generators are in `MintArbitrary`; the scripted
+/// socket that replays a split is `MintScriptedSocket`. Pull requests run the
+/// default case count at the runner's fixed base seed.
+TestCase subclass: MintPropertyTest
+
+  crlf => MintHTTP1 crlf
+
+  /// Whether every byte of `bytes` satisfies `block`.
+  allBytes: bytes :: Binary satisfy: block =>
+    ok := true
+    1 to: bytes size do: [:i | (block value: (bytes byteAt: (i - 1))) ifFalse: [ok := false]]
+    ok
+
+  /// The bytes of `bytes` as a list of integers.
+  byteList: bytes :: Binary =>
+    out := #()
+    1 to: bytes size do: [:i | out := out ++ #((bytes byteAt: (i - 1)))]
+    out
+
+  // ===== parseDecimal: =====
+  testParseDecimalOfPrintedIntegerIsIdentity =>
+    self
+      forAll: (Arbitrary tuple: {MintArbitrary count, MintArbitrary zeros})
+      check: [:pair |
+        {n, zeros} := pair
+        text := zeros concat: (Binary fromIolist: n printString)
+        self assert: (MintHTTP1 parseDecimal: text) equals: (Result ok: n)
+      ]
+
+  testParseDecimalAcceptsExactlyDigitStrings =>
+    self
+      forAll: MintArbitrary numberish
+      check: [:text |
+        digits := self allBytes: text satisfy: [:b | b >= 48 and: [b <= 57]]
+        result := MintHTTP1 parseDecimal: text
+        self assert: result isOk equals: digits
+      ]
+
+  // ===== parseChunkSize: =====
+  testParseChunkSizeOfHexLineIsIdentity =>
+    self
+      forAll: (Arbitrary tuple: {
+        MintArbitrary count,
+        MintArbitrary zeros,
+        MintArbitrary extension,
+        Arbitrary boolean
+      }
+      )
+      check: [:quad |
+        {n, zeros, ext, upper} := quad
+        hex := upper
+          ifTrue: [(MintArbitrary hex: n) uppercase]
+          ifFalse: [(MintArbitrary hex: n) lowercase]
+        line := zeros concat: (Binary fromIolist: hex ++ ext)
+        (zeros size + hex size) > 16
+          ifFalse: [self assert: (MintHTTP1 parseChunkSize: line) equals: (Result ok: n)]
+      ]
+
+  testParseChunkSizeNeverRaises =>
+    self
+      forAll: MintArbitrary numberish
+      check: [:line |
+        result := MintHTTP1 parseChunkSize: line
+        self assert: (result isKindOf: Result)
+      ]
+
+  // ===== parseHead: =====
+  testParseHeadRecoversStatusAndHeaders =>
+    self
+      forAll: (Arbitrary tuple: {
+        MintArbitrary status,
+        Arbitrary listOf: MintArbitrary header maxSize: 4
+      }
+      )
+      check: [:pair |
+        {status, headers} := pair
+        head := Binary fromIolist: (MintArbitrary headText: status headers: headers)
+        {version, code, parsed} := (MintHTTP1 parseHead: head) unwrap
+        self assert: version equals: {#http1, 1, 1}
+        self assert: code equals: status
+        self assert: parsed size equals: headers size
+        1
+          to: headers size
+          do: [:i |
+            self assert: (parsed at: i) name equals: ((headers at: i) at: 1) lowercase
+            self assert: (parsed at: i) value equals: ((headers at: i) at: 2)
+          ]
+      ]
+
+  testParseHeadNeverRaises =>
+    self
+      forAll: (Arbitrary binaryMaxSize: 60)
+      check: [:head | self assert: ((MintHTTP1 parseHead: head) isKindOf: Result)]
+
+  // ===== MintH2Frame round-trips =====
+  testH2HeadersRoundTripThroughContinuations =>
+    self
+      forAll: (Arbitrary tuple: {
+        MintArbitrary streamId,
+        Arbitrary boolean,
+        MintArbitrary fragment,
+        Arbitrary integerFrom: 1 to: 16
+      }
+      )
+      check: [:quad |
+        {sid, endStream, fragment, max} := quad
+        wire := MintH2Frame headers: sid endStream: endStream fragment: fragment maxFrame: max
+        {frames, rest} := self parseAll: wire maxFrame: 16384
+        self assert: rest size equals: 0
+        {tag, _s, ended, _endHeaders, first} := frames first
+        self assert: tag equals: #headers
+        self assert: ended equals: endStream
+        joined := first
+        frames rest do: [:f | joined := joined concat: (f at: 4)]
+        self assert: joined equals: fragment
+        self assert: ((frames last) at: (frames size =:= 1 ifTrue: [4] ifFalse: [3])) equals: true
+      ]
+
+  /// Parse every whole frame off `wire`, answering `{frames, rest}`.
+  parseAll: wire maxFrame: max =>
+    frames := #()
+    rest := wire
+    done := false
+    [done] whileFalse: [
+      result := MintH2Frame parse: rest maxFrame: max
+      result match: [
+        {#ok, frame, tail} -> [
+          frames := frames ++ #(frame)
+          rest := tail
+        ] value;
+        _ -> done := true
+      ]
+    ]
+    {frames, rest}
+
+  testH2DataFramesRoundTrip =>
+    self
+      forAll: (Arbitrary tuple: {
+        MintArbitrary streamId,
+        Arbitrary binaryMaxSize: 40,
+        Arbitrary integerFrom: 1 to: 16
+      }
+      )
+      check: [:triple |
+        {sid, payload, max} := triple
+        wire := (MintH2Frame datas: sid bytes: payload maxFrame: max)
+          concat: (MintH2Frame dataEnd: sid)
+        {frames, rest} := self parseAll: wire maxFrame: 16384
+        self assert: rest size equals: 0
+        joined := Binary fromBytes: #()
+        frames do: [:f |
+          self assert: (f at: 1) equals: #data
+          self assert: (f at: 2) equals: sid
+          joined := joined concat: (f at: 4)
+        ]
+        self assert: joined equals: payload
+        self assert: (frames last at: 3) equals: true
+      ]
+
+  testH2ControlFramesRoundTrip =>
+    self
+      forAll: (Arbitrary tuple: {
+        MintArbitrary streamId,
+        MintArbitrary increment,
+        MintArbitrary errorCode,
+        MintArbitrary pingPayload
+      }
+      )
+      check: [:quad |
+        {sid, inc, code, ping} := quad
+        self
+          assert: (self only: (MintH2Frame windowUpdate: sid increment: inc))
+          equals: {#windowUpdate, sid, inc}
+        self
+          assert: (self only: (MintH2Frame rstStream: sid code: code))
+          equals: {#rstStream, sid, code}
+        self
+          assert: (self only: (MintH2Frame goaway: sid code: code))
+          equals: {#goaway, sid, code}
+        self
+          assert: (self only: (MintH2Frame pingAck: ping))
+          equals: {#ping, true, ping}
+      ]
+
+  /// The one frame in `wire`, which must parse whole with nothing left over.
+  only: wire =>
+    {tag, frame, rest} := MintH2Frame parse: wire maxFrame: 16384
+    self assert: tag equals: #ok
+    self assert: rest size equals: 0
+    frame
+
+  testH2ParseNeverRaises =>
+    self
+      forAll: (Arbitrary binaryMaxSize: 40)
+      check: [:bytes |
+        result := MintH2Frame parse: bytes maxFrame: 16384
+        self assert: ((result isKindOf: Tuple) or: [result =:= #more])
+      ]
+
+  // ===== Split invariance =====
+
+  /// Read one response from a connection whose socket answers `chunks`, one per read.
+  parts: chunks :: List(Binary) =>
+    sock := MintScriptedSocket spawn
+    sock script: chunks
+    conn := ((MintHTTP1 buffered: "") withSocket: sock)
+    live := (conn withInFlightRef: 0) withInFlightMethod: "GET"
+    outcome := live stream: 0 timeout: 1000
+    sock stop
+    outcome
+
+  testResponseParsesTheSameHoweverItIsSplit =>
+    self
+      forAll: MintArbitrary splitResponse
+      check: [:pair |
+        {spec, chunks} := pair
+        {status, _headers, _framing, body, _sizes} := spec
+        wire := MintArbitrary wireOf: spec
+        {_wholeConn, whole} := (self parts: #(wire)) unwrap
+        {conn, split} := (self parts: chunks) unwrap
+        self assert: split equals: whole
+        self assert: (split at: 1) equals: {#status, 0, status}
+        self assert: split size equals: (body size =:= 0 ifTrue: [3] ifFalse: [4])
+        body size =:= 0 ifFalse: [self assert: ((split at: 3) at: 3) equals: body]
+        self assert: conn buffer size equals: 0
+      ]
+
+  // ===== Counterexamples (examples before fixes, ADR 0163) =====
+
+  /// Shrunk from `testResponseParsesTheSameHoweverItIsSplit`: a close-delimited
+  /// body that arrives in the same read as the head. The closed connection kept
+  /// the body in `buffer`, which holds bytes past the body, so the buffer
+  /// depended on where the read boundaries fell.
+  testCloseDelimitedBodyInHeadReadLeavesNoBuffer =>
+    wire := Binary fromIolist: "HTTP/1.1 200 X\r\n\r\nbody"
+    {conn, parts} := (self parts: #(wire)) unwrap
+    self assert: ((parts at: 3) at: 3) equals: (Binary fromIolist: "body")
+    self assert: conn buffer size equals: 0
+    self deny: conn isOpen
