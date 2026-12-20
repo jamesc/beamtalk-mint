@@ -671,8 +671,11 @@ sealed typed Value subclass: MintHTTP1
   /// any other transport error propagates.
   readUntilClose: body :: Binary ms: ms :: Integer -> Result(Tuple, Object) =>
     chunk := self recv: ms
-    chunk isError
-      ifTrue: [chunk error =:= #closed ifTrue: [^Result ok: {self close, body}] ifFalse: [^chunk]]
+    chunk isError ifTrue: [
+      chunk error =:= #closed
+        ifTrue: [^Result ok: {(self withBuffer: (Binary fromBytes: #())) close, body}]
+        ifFalse: [^chunk]
+    ]
     (self withBuffer: (Binary fromBytes: #())) readUntilClose: (body concat: chunk value) ms: ms
 
   /// Close the connection when the response demands it: `connection:

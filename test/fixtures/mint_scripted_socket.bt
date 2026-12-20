@@ -1,0 +1,38 @@
+// Copyright 2026 mint authors
+// SPDX-License-Identifier: Apache-2.0
+
+/// A test-only `MintSocket` that answers each `recv:` with the next chunk
+/// of a script, then `#closed`. `MintHTTP1` holds its socket as a
+/// `MintSocket` and the conformance is structural, so this stands in for a
+/// network peer whose reads split a response at chosen places. It lives in
+/// `test/fixtures/`, not `src/`: nothing in the library needs it, and a
+/// shipped test double would be public API to maintain.
+///
+/// It is an `Actor` because a `recv:` must advance the script and a `Value`
+/// socket cannot hand back an updated copy through `MintSocket`.
+Actor subclass: MintScriptedSocket
+  state: chunks :: List(Binary) = #()
+
+  /// The `MintSocket` protocol also lists a class-side dial; a script never dials.
+  class connect: _ip :: Dynamic
+      port: _n :: Integer
+      opts: _o :: SockOpts
+      timeout: _ms :: Integer -> MintScriptedSocket =>
+    MintScriptedSocket spawn
+
+  /// Replace the script with `parts`, one per read.
+  script: parts :: List(Binary) -> Nil =>
+    self.chunks := parts
+    nil
+
+  /// The next chunk, or `#closed` once the script is spent.
+  recv: _ms :: Integer -> Result(Binary, Object) =>
+    self.chunks isEmpty ifTrue: [^Result error: #closed]
+    next := self.chunks first
+    self.chunks := self.chunks rest
+    Result ok: next
+
+  /// Sends are accepted and dropped: the property reads a canned response.
+  send: _bytes :: TextOrBytes -> Result(Nil, Object) => Result ok: nil
+
+  close -> Result(Nil, Object) => Result ok: nil
