@@ -57,8 +57,8 @@ TestCase subclass: MintPropertyTest
           ifTrue: [(MintArbitrary hex: n) uppercase]
           ifFalse: [(MintArbitrary hex: n) lowercase]
         line := zeros concat: (Binary fromIolist: hex ++ ext)
-        (zeros size + hex size) > 16
-          ifFalse: [self assert: (MintHTTP1 parseChunkSize: line) equals: (Result ok: n)]
+        self assume: (zeros size + hex size) <= 16
+        self assert: (MintHTTP1 parseChunkSize: line) equals: (Result ok: n)
       ]
 
   testParseChunkSizeNeverRaises =>
@@ -205,14 +205,14 @@ TestCase subclass: MintPropertyTest
   // ===== Split invariance =====
 
   /// Read one response from a connection whose socket answers `chunks`, one per read.
+  /// `spawn` starts an unlinked actor, so a failing case would leak the socket: stop it in
+  /// an `ensure:`. Call this inside the check block, not outside it.
   parts: chunks :: List(Binary) =>
     sock := MintScriptedSocket spawn
     sock script: chunks
     conn := ((MintHTTP1 buffered: "") withSocket: sock)
     live := (conn withInFlightRef: 0) withInFlightMethod: "GET"
-    outcome := live stream: 0 timeout: 1000
-    sock stop
-    outcome
+    [live stream: 0 timeout: 1000] ensure: [sock stop]
 
   testResponseParsesTheSameHoweverItIsSplit =>
     self
