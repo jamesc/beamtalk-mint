@@ -242,7 +242,10 @@ Actor subclass: MintTestServer
   /// Write the spec'd response: `{#resp, status, headers, body}`,
   /// `#echo` (the request body), `{#echoHeader, name}`, or
   /// `{#chunked, pieces}` (Strings or Binaries).
-  respond: spec headers: headers :: List body: body :: Binary socket: sock -> Result(Nil, Object) =>
+  respond: spec
+      headers: headers :: List(MintHeader)
+      body: body :: Binary
+      socket: sock -> Result(Nil, Object) =>
     spec =:= #echo ifTrue: [^self sendResponse: 200 headers: #() body: body socket: sock]
     (spec isKindOf: Tuple) ifFalse: [^Result error: "bad response spec"]
     tag := spec at: 1
@@ -274,7 +277,7 @@ Actor subclass: MintTestServer
     Result error: "bad response spec"
 
   /// The raw value of the first header with `name`, or nil.
-  findHeader: headers :: List name: want :: String -> Object =>
+  findHeader: headers :: List(MintHeader) name: want :: String -> Object =>
     headers do: [:h | (h isKindOf: MintHeader) ifTrue: [h name =:= want ifTrue: [^h value]]]
     nil
 
