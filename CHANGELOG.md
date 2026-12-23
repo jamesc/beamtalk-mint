@@ -5,7 +5,7 @@
 - A request now reaches the socket in one write. `MintHTTP1` wrote each header line separately, and `MintHTTP2` wrote `HEADERS`, `DATA` and `END_STREAM` separately, so Nagle's algorithm and the peer's delayed acknowledgement could stall a request for about 44 ms (measured on Linux: every HTTP/1 request on a kept-alive connection, and some HTTP/2 requests with a body). Every release since 0.1.0 wrote this way.
   A request body over 16 KiB is still sent by `MintHTTP1` as a second write, without copying it.
 - Mint's TCP and TLS sockets now have `nodelay` set, including a TLS socket handed to `connectTlsOn:`. HTTP/2 needs it for its own small control frames (`SETTINGS` acknowledgements, `WINDOW_UPDATE`s), which the next request waited behind, and HTTP/1 for a large body's second write.
-- `request:` on both protocols now refuses a CR or LF in the method, target or a header line with `Result error:`. Before, `MintHTTP1` wrote them to the wire as given.
+- `request:` on both protocols now refuses a CR or LF in the method, target, host or a header line with `Result error:`. Before, `MintHTTP1` wrote them to the wire as given.
 - **Removed:** `MintHTTP1 sendLine:`, which only `request:` used.
 
 ## 0.2.3

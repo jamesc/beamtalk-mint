@@ -188,3 +188,22 @@ TestCase subclass: MintRequestWriteTest
         do: [:refused | self assert: refused isError]
       self assert: sock writes size equals: 0
     ] ensure: [sock stop]
+
+  // The host reaches the head too, and `connectTlsOn:` takes it as given.
+  testHttp1RefusesLineBreaksInTheHost =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := (self http1: sock) withHost: "a\r\nx: 1"
+      refused := conn request: "GET" target: "/a" headers: #() body: ""
+      self assert: refused isError
+      self assert: sock writes size equals: 0
+    ] ensure: [sock stop]
+
+  testHttp2RefusesLineBreaksInTheHost =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := (self http2: sock) withHost: "a\r\nx: 1"
+      refused := conn request: "GET" target: "/a" headers: #() body: ""
+      self assert: refused isError
+      self assert: sock writes size equals: 0
+    ] ensure: [sock stop]

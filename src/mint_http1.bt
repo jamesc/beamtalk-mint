@@ -453,8 +453,9 @@ sealed typed Value subclass: MintHTTP1
       body: body :: TextOrBytes -> Result(Tuple, Object) =>
     self socket isNil ifTrue: [^Result error: #closed]
     self inFlightRef isNil ifFalse: [^Result error: #already_in_flight]
-    broken := (#(method, target) ++ headers) anySatisfy: [:each | MintHTTP1 hasLineBreak: each]
-    broken ifTrue: [^Result error: "CR or LF in the request line or a header"]
+    broken := (#(method, target, self host) ++ headers)
+      anySatisfy: [:each | MintHTTP1 hasLineBreak: each]
+    broken ifTrue: [^Result error: "CR or LF in the request line, the host or a header"]
     upper := method uppercase
     lines := #(upper ++ " " ++ target ++ " HTTP/1.1", "host: " ++ self hostHeader) ++ headers
     framed := self framesBody: headers
