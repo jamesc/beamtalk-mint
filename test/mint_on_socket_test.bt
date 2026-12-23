@@ -44,6 +44,9 @@ TestCase subclass: MintOnSocketTest
       port: self.port
       options: (Dictionary new)
     ) unwrap
+    // `raw` options left Nagle on; mint turns it off on the socket it was handed.
+    opts := (Erlang ssl) getopts: sock handle with: #(#nodelay)
+    self assert: opts unwrap equals: #({#nodelay, true})
     {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
     (self.srv serveNext: {#resp, 200, #(), "tls-hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
@@ -58,6 +61,8 @@ TestCase subclass: MintOnSocketTest
     sock := self rawSocket: port alpn: #(MintHTTP2 alpnProtocol)
     conn := (MintHTTP2 connectTlsOn: sock host: "127.0.0.1" port: port options: (Dictionary new)
     ) unwrap
+    opts := (Erlang ssl) getopts: sock handle with: #(#nodelay)
+    self assert: opts unwrap equals: #({#nodelay, true})
     {live, ref} := (conn request: "GET" target: "/tls" headers: #() body: "") unwrap
     (server serveNext: {#resp, 200, #(), "tls-hi"}) unwrap
     {done, parts} := (live stream: ref timeout: 5000) unwrap
