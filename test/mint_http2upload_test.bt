@@ -1,0 +1,156 @@
+// Copyright 2026 mint authors
+// SPDX-License-Identifier: Apache-2.0
+
+/// A request body goes out as far as the peer's flow-control windows allow
+/// (RFC 9113 §5.2, §6.9), and resumes when they open. A scripted socket
+/// plays the server, so every window change is chosen here.
+TestCase subclass: MintHTTP2UploadTest
+
+  /// A handshaken `h2c` connection on `sock`, with the handshake's writes forgotten.
+  connectionOn: sock :: MintScriptedSocket =>
+    sock script: #(MintH2Frame emptySettings)
+    conn := (MintHTTP2 new: #{
+      #socket => sock,
+      #host => "example.test",
+      #encodeTable => (HPACK newTable: 4096),
+      #decodeTable => (HPACK newTable: 4096)
+    }
+    ) open: 1000
+    sock forgetWrites
+    conn unwrap
+
+  /// `n` bytes of text.
+  textOf: n :: Integer -> String =>
+    text := "x"
+    [text size < n] whileTrue: [text := text ++ text]
+    text take: n
+
+  /// The `{type, flags, streamId, length}` of each frame in `bytes`.
+  framesIn: bytes :: Binary =>
+    bytes match: [
+      <<length:24, type:8, flags:8, sid:32, _payload:length/binary, rest/binary>> ->
+        #(#[type, flags, sid, length]) ++ (self framesIn: rest);
+      _ -> #()
+    ]
+
+  framesSentOn: sock :: MintScriptedSocket =>
+    sock writes inject: #() into: [:all :write | all ++ (self framesIn: write)]
+
+  /// `DATA` payload bytes written for stream `sid`.
+  dataSentOn: sock :: MintScriptedSocket stream: sid :: Integer =>
+    (self framesSentOn: sock)
+      inject: 0
+      into: [:total :frame |
+        #[type, _flags, streamId, length] := frame
+        (type =:= 0 and: [streamId =:= sid]) ifTrue: [total + length] ifFalse: [total]
+      ]
+
+  /// Whether `END_STREAM` went out on stream `sid`.
+  endedOn: sock :: MintScriptedSocket stream: sid :: Integer =>
+    (self framesSentOn: sock) anySatisfy: [:frame |
+      #[type, flags, streamId, _length] := frame
+      type =:= 0 and: [streamId =:= sid and: [flags =:= 1]]
+    ]
+
+  post: conn size: n :: Integer =>
+    body := self textOf: n
+    (conn request: "POST" target: "/a" headers: #() body: body) unwrap
+
+  /// Feed `frames` to the connection while it waits on stream `ref`. The
+  /// script then ends, so the wait itself answers an error.
+  deliver: frames to: conn awaiting: ref :: Integer on: sock :: MintScriptedSocket =>
+    sock script: frames
+    self assert: (conn stream: ref timeout: 1000) isError
+
+  testBodyUpToTheWindowsGoesAtOnce =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self connectionOn: sock
+      self post: conn size: 65535
+      self assert: (self dataSentOn: sock stream: 1) equals: 65535
+      self assert: (self endedOn: sock stream: 1)
+      self assert: ((self framesSentOn: sock) allSatisfy: [:frame | (frame at: 4) <= 16384])
+    ] ensure: [sock stop]
+
+  testRestOfALargeBodyFollowsWindowUpdates =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self connectionOn: sock
+      {live, ref} := self post: conn size: 100000
+      self assert: (self dataSentOn: sock stream: 1) equals: 65535
+      self deny: (self endedOn: sock stream: 1)
+      self
+        deliver: #(
+          MintH2Frame windowUpdate: 0 increment: 100000,
+          MintH2Frame windowUpdate: 1 increment: 100000
+        )
+        to: live
+        awaiting: ref
+        on: sock
+      self assert: (self dataSentOn: sock stream: 1) equals: 100000
+      self assert: (self endedOn: sock stream: 1)
+    ] ensure: [sock stop]
+
+  testWiderInitialWindowResumesAStalledBody =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self connectionOn: sock
+      {live, ref} := self post: conn size: 100000
+      self
+        deliver: #(
+          MintH2Frame windowUpdate: 0 increment: 100000,
+          MintH2Frame settings: #{#initial_window_size => 100000}
+        )
+        to: live
+        awaiting: ref
+        on: sock
+      self assert: (self dataSentOn: sock stream: 1) equals: 100000
+      self assert: (self endedOn: sock stream: 1)
+    ] ensure: [sock stop]
+
+  testNegativeStreamWindowIsRepaidBeforeMoreIsSent =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self connectionOn: sock
+      {live, ref} := self post: conn size: 100000
+      // 65535 sent; an initial window of 1000 leaves the stream at -64535.
+      // The first update only brings it back to zero, the second opens 100.
+      self
+        deliver: #(
+          MintH2Frame windowUpdate: 0 increment: 100000,
+          MintH2Frame settings: #{#initial_window_size => 1000},
+          MintH2Frame windowUpdate: 1 increment: 64535,
+          MintH2Frame windowUpdate: 1 increment: 100
+        )
+        to: live
+        awaiting: ref
+        on: sock
+      self assert: (self dataSentOn: sock stream: 1) equals: 65635
+      self deny: (self endedOn: sock stream: 1)
+    ] ensure: [sock stop]
+
+  testTwoUploadsShareTheConnectionWindow =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self connectionOn: sock
+      {first, _one} := self post: conn size: 50000
+      {both, three} := self post: first size: 50000
+      self assert: (self dataSentOn: sock stream: 1) equals: 50000
+      self assert: (self dataSentOn: sock stream: 3) equals: 15535
+      self
+        deliver: #(MintH2Frame windowUpdate: 0 increment: 100000)
+        to: both
+        awaiting: three
+        on: sock
+      self assert: (self dataSentOn: sock stream: 3) equals: 50000
+      self assert: (self endedOn: sock stream: 3)
+    ] ensure: [sock stop]
+
+  testWindowThatNeverOpensSendsNothingMore =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self connectionOn: sock
+      {live, ref} := self post: conn size: 100000
+      self deliver: #() to: live awaiting: ref on: sock
+      self assert: (self dataSentOn: sock stream: 1) equals: 65535
+    ] ensure: [sock stop]
