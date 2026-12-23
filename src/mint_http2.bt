@@ -373,8 +373,9 @@ sealed typed Value subclass: MintHTTP2
       _ -> false
     ]
     overLimit ifTrue: [^Result error: #too_many_streams]
-    broken := (#(method, target) ++ headers) anySatisfy: [:each | MintHTTP1 hasLineBreak: each]
-    broken ifTrue: [^Result error: "CR or LF in the request line or a header"]
+    broken := (#(method, target, self host) ++ headers)
+      anySatisfy: [:each | MintHTTP1 hasLineBreak: each]
+    broken ifTrue: [^Result error: "CR or LF in the request line, the host or a header"]
     sid := self nextId
     built := self encodeRequest: method target: target headers: headers
     built isError ifTrue: [^built]
