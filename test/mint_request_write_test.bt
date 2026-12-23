@@ -1,0 +1,190 @@
+// Copyright 2026 mint authors
+// SPDX-License-Identifier: Apache-2.0
+
+/// A request reaches the socket in one write. Several small writes followed
+/// by a read stall on every request: Nagle's algorithm holds the later ones
+/// until the peer acknowledges the first, and the peer delays that
+/// acknowledgement (about 40 ms on Linux). Counting writes is the
+/// deterministic form of that: the delay itself depends on the peer's kernel.
+TestCase subclass: MintRequestWriteTest
+
+  http1: sock :: MintScriptedSocket =>
+    ((MintHTTP1 buffered: "") withSocket: sock) withHost: "example.test"
+
+  /// A handshaken `h2c` connection on `sock`, with the handshake's writes forgotten.
+  http2: sock :: MintScriptedSocket =>
+    sock script: #(MintH2Frame emptySettings)
+    conn := (MintHTTP2 new: #{
+      #socket => sock,
+      #host => "example.test",
+      #encodeTable => (HPACK newTable: 4096),
+      #decodeTable => (HPACK newTable: 4096)
+    }
+    ) open: 1000
+    sock forgetWrites
+    conn unwrap
+
+  /// The OS socket under `sock` (the `MintSocket` protocol does not list it).
+  handleOf: sock => sock handle
+
+  /// `n` bytes of text.
+  textOf: n :: Integer -> String =>
+    text := "x"
+    [text size < n] whileTrue: [text := text ++ text]
+    text take: n
+
+  /// The `{type, flags}` of each frame in `bytes`.
+  framesIn: bytes :: Binary =>
+    bytes match: [
+      <<length:24, type:8, flags:8, _sid:32, _payload:length/binary, rest/binary>> ->
+        #({type, flags}) ++ (self framesIn: rest);
+      _ -> #()
+    ]
+
+  testHttp1RequestWithoutBodyIsOneWrite =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self http1: sock
+      (conn request: "get" target: "/a" headers: #("x-a: 1", "x-b: 2") body: "") unwrap
+      self
+        assert: sock writes size
+        equals: 1
+      self
+        assert: sock writes first
+        equals: (Binary fromIolist: "GET /a HTTP/1.1\r\nhost: example.test\r\nx-a: 1\r\nx-b: 2\r\ncontent-length: 0\r\n\r\n"
+        )
+    ] ensure: [sock stop]
+
+  testHttp1RequestWithBodyIsOneWrite =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self http1: sock
+      (conn request: "POST" target: "/a" headers: #() body: "héllo") unwrap
+      self
+        assert: sock writes size
+        equals: 1
+      self
+        assert: sock writes first
+        equals: (Binary
+          fromIolist: "POST /a HTTP/1.1\r\nhost: example.test\r\ncontent-length: 6\r\n\r\nhéllo"
+        )
+    ] ensure: [sock stop]
+
+  testHttp1CallerFramedRequestIsOneWrite =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self http1: sock
+      (conn request: "POST" target: "/a" headers: #("Content-Length: 2") body: "hi") unwrap
+      self
+        assert: sock writes size
+        equals: 1
+      self
+        assert: sock writes first
+        equals: (Binary
+          fromIolist: "POST /a HTTP/1.1\r\nhost: example.test\r\nContent-Length: 2\r\n\r\nhi"
+        )
+    ] ensure: [sock stop]
+
+  testHttp2RequestWithBodyIsOneWrite =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self http2: sock
+      (conn request: "POST" target: "/a" headers: #() body: "hi") unwrap
+      self assert: sock writes size equals: 1
+      // HEADERS (END_HEADERS), DATA, then the empty DATA carrying END_STREAM.
+      self assert: (self framesIn: sock writes first) equals: #({1, 4}, {0, 0}, {0, 1})
+    ] ensure: [sock stop]
+
+  // `MintHTTP2` also answers the peer with small control frames of its own
+  // (`SETTINGS` acknowledgements, `WINDOW_UPDATE`s), and the next request
+  // follows them, so one write per request is not enough there.
+  testHttp2SocketHasNagleOff =>
+    srv := MintH2TestServer spawn
+    [
+      port := (srv startPlain) unwrap
+      srv acceptHandshake!
+      conn := (MintHTTP2 connect: "127.0.0.1" port: port) unwrap
+      opts := (Erlang inet) getopts: (self handleOf: conn socket) with: #(#nodelay)
+      self assert: opts unwrap equals: #({#nodelay, true})
+      conn close
+    ] ensure: [srv shutdown]
+
+  testHttp2TlsSocketHasNagleOff =>
+    srv := MintH2TestServer spawn
+    [
+      port := (srv startTls: "test/fixtures/cert.pem" keyfile: "test/fixtures/key.pem" alpn: #("h2")
+      ) unwrap
+      srv acceptHandshake!
+      conn := (MintHTTP2 connectTls: "127.0.0.1" port: port options: (Dictionary new)) unwrap
+      opts := (Erlang ssl) getopts: (self handleOf: conn socket) with: #(#nodelay)
+      self assert: opts unwrap equals: #({#nodelay, true})
+      conn close
+    ] ensure: [srv shutdown]
+
+  testHttp1LargeBodyIsSentSeparately =>
+    sock := MintScriptedSocket spawn
+    [
+      body := self textOf: MintHTTP1 maxCoalescedBody + 1
+      conn := self http1: sock
+      (conn request: "POST" target: "/a" headers: #() body: body) unwrap
+      self assert: sock writes size equals: 2
+      self assert: sock writes last equals: (Binary fromIolist: body)
+    ] ensure: [sock stop]
+
+  testHttp1BodyAtTheLimitIsOneWrite =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self http1: sock
+      body := self textOf: MintHTTP1 maxCoalescedBody
+      (conn request: "POST" target: "/a" headers: #() body: body) unwrap
+      self assert: sock writes size equals: 1
+    ] ensure: [sock stop]
+
+  testHttp1SocketHasNagleOff =>
+    srv := MintTestServer spawn
+    [
+      port := (srv startPlain) unwrap
+      conn := (MintHTTP1 connect: "127.0.0.1" port: port) unwrap
+      opts := (Erlang inet) getopts: (self handleOf: conn socket) with: #(#nodelay)
+      self assert: opts unwrap equals: #({#nodelay, true})
+      conn close
+    ] ensure: [srv shutdown]
+
+  testHttp1TlsSocketHasNagleOff =>
+    srv := MintTestServer spawn
+    [
+      port := (srv startTls: "test/fixtures/cert.pem" keyfile: "test/fixtures/key.pem" alpn: nil
+      ) unwrap
+      srv acceptNext!
+      conn := (MintHTTP1 connectTls: "127.0.0.1" port: port options: (Dictionary new)) unwrap
+      opts := (Erlang ssl) getopts: (self handleOf: conn socket) with: #(#nodelay)
+      self assert: opts unwrap equals: #({#nodelay, true})
+      conn close
+    ] ensure: [srv shutdown]
+
+  testHttp1RefusesLineBreaks =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self http1: sock
+      #(
+        conn request: "GET\r\nX: 1" target: "/a" headers: #() body: "",
+        conn request: "GET" target: "/a\nX: 1" headers: #() body: "",
+        conn request: "GET" target: "/a" headers: #("x: a\r\ny: 1") body: "",
+        conn request: "GET" target: "/a" headers: #("x: a\r") body: ""
+      )
+        do: [:refused | self assert: refused isError]
+      self assert: sock writes size equals: 0
+    ] ensure: [sock stop]
+
+  testHttp2RefusesLineBreaks =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := self http2: sock
+      #(
+        conn request: "GET\r\n" target: "/a" headers: #() body: "",
+        conn request: "GET" target: "/a\nb" headers: #() body: "",
+        conn request: "GET" target: "/a" headers: #("x: a\r\ny: 1") body: ""
+      )
+        do: [:refused | self assert: refused isError]
+      self assert: sock writes size equals: 0
+    ] ensure: [sock stop]

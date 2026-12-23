@@ -113,6 +113,16 @@ sealed typed Value subclass: MintHTTP1
   /// CRLF as text (string escapes since ADR 0138).
   class crlf -> String => "\r\n"
 
+  /// The largest body `request:` copies in behind the head to send both in
+  /// one write. A larger one is sent as it is, in a second write.
+  class maxCoalescedBody -> Integer => 16384
+
+  /// Whether `text` carries a CR or LF byte. Bytes, not graphemes: CRLF is
+  /// one grapheme.
+  class hasLineBreak: text :: Binary -> Boolean =>
+    bytes := text toBytes
+    (bytes includes: 13) or: [bytes includes: 10]
+
   /// Open a cleartext connection. Answers `Result ok:` with the
   /// connected value, or `Result error:` with the Erlang reason.
   class connect: host :: String port: port :: Integer -> Result(MintHTTP1, Object) =>
@@ -128,7 +138,7 @@ sealed typed Value subclass: MintHTTP1
     sock := MintTcpSocket
       connect: ip value
       port: port
-      opts: #(#binary, {#packet, #raw}, {#active, false})
+      opts: #(#binary, {#packet, #raw}, {#active, false}, {#nodelay, true})
       timeout: timeout
     sock isError ifTrue: [^sock]
     Result ok: (MintHTTP1
@@ -182,6 +192,8 @@ sealed typed Value subclass: MintHTTP1
       sock close
       ^check
     ]
+    // As on the sockets mint dials: a large body is a second write.
+    (Erlang ssl) setopts: sock handle with: #({#nodelay, true})
     Result ok: (MintHTTP1
       socket: sock
       transport: #tls
@@ -441,33 +453,26 @@ sealed typed Value subclass: MintHTTP1
       body: body :: TextOrBytes -> Result(Tuple, Object) =>
     self socket isNil ifTrue: [^Result error: #closed]
     self inFlightRef isNil ifFalse: [^Result error: #already_in_flight]
+    broken := (#(method, target) ++ headers) anySatisfy: [:each | MintHTTP1 hasLineBreak: each]
+    broken ifTrue: [^Result error: "CR or LF in the request line or a header"]
     upper := method uppercase
-    sent := self sendLine: upper ++ " " ++ target ++ " HTTP/1.1"
-    sent isError ifTrue: [^sent]
-    sent := self sendLine: "host: " ++ self hostHeader
-    sent isError ifTrue: [^sent]
-    1
-      to: headers size
-      do: [:i |
-        sent := self sendLine: (headers at: i)
-        sent isError ifTrue: [^sent]
-      ]
+    lines := #(upper ++ " " ++ target ++ " HTTP/1.1", "host: " ++ self hostHeader) ++ headers
     framed := self framesBody: headers
-    framed ifFalse: [
-      wire := body
-      sent := self sendLine: "content-length: " ++ (wire bitSize div: 8) printString
-      sent isError ifTrue: [^sent]
-    ]
-    sent := self send: MintHTTP1 crlf
-    sent isError ifTrue: [^sent]
-    sent := self send: body
+    framed ifFalse: [lines := lines ++ #("content-length: " ++ (body bitSize div: 8) printString)]
+    head := (lines join: MintHTTP1 crlf) ++ MintHTTP1 crlf ++ MintHTTP1 crlf
+    // Head and a small body go in one write. Small writes followed by a read
+    // stall on every request: Nagle holds the later ones until the peer
+    // acknowledges the first, and the peer delays that acknowledgement.
+    sent := (body bitSize div: 8) <= MintHTTP1 maxCoalescedBody
+      ifTrue: [self send: (Binary fromIolist: #(head, body))]
+      ifFalse: [
+        headSent := self send: (Binary fromIolist: head)
+        headSent isError ifTrue: [^headSent]
+        self send: body
+      ]
     sent isError ifTrue: [^sent]
     ref := self nextRef
     Result ok: {((self withNextRef: ref + 1) withInFlightRef: ref) withInFlightMethod: upper, ref}
-
-  /// Send one header line (the CRLF is added).
-  sendLine: line :: String -> Result(Nil, Object) =>
-    self send: line ++ MintHTTP1 crlf
 
   /// Whether the caller already framed the body: any line starting
   /// (case-insensitively) with `content-length:` or

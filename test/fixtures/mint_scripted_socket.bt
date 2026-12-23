@@ -1,17 +1,17 @@
 // Copyright 2026 mint authors
 // SPDX-License-Identifier: Apache-2.0
 
-/// A test-only `MintSocket` that answers each `recv:` with the next chunk
-/// of a script, then `#closed`. `MintHTTP1` holds its socket as a
-/// `MintSocket` and the conformance is structural, so this stands in for a
-/// network peer whose reads split a response at chosen places. It lives in
-/// `test/fixtures/`, not `src/`: nothing in the library needs it, and a
-/// shipped test double would be public API to maintain.
+/// A test-only `MintSocket` that answers each `recv:` with the next chunk of a script, then
+/// `#closed`, and records each `send:` as one write. `MintHTTP1` holds its socket as a `MintSocket`
+/// and the conformance is structural, so this stands in for a network peer whose reads split a
+/// response at chosen places. It lives in `test/fixtures/`, not `src/`: nothing in the library
+/// needs it, and a shipped test double would be public API to maintain.
 ///
 /// It is an `Actor` because a `recv:` must advance the script and a `Value`
 /// socket cannot hand back an updated copy through `MintSocket`.
 Actor subclass: MintScriptedSocket
   state: chunks :: List(Binary) = #()
+  state: written :: List(Binary) = #()
 
   /// The `MintSocket` protocol also lists a class-side dial; a script never dials.
   class connect: _ip :: Dynamic
@@ -32,7 +32,17 @@ Actor subclass: MintScriptedSocket
     self.chunks := self.chunks rest
     Result ok: next
 
-  /// Sends are accepted and dropped: the property reads a canned response.
-  send: _bytes :: TextOrBytes -> Result(Nil, Object) => Result ok: nil
+  /// Accept the bytes and record them, one element per call.
+  send: bytes :: TextOrBytes -> Result(Nil, Object) =>
+    self.written := self.written ++ #((Binary fromIolist: #(bytes)))
+    Result ok: nil
+
+  /// Every write so far, oldest first.
+  writes -> List(Binary) => self.written
+
+  /// Forget the writes made so far (a handshake's, say).
+  forgetWrites -> Nil =>
+    self.written := #()
+    nil
 
   close -> Result(Nil, Object) => Result ok: nil

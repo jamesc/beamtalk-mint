@@ -104,10 +104,12 @@ sealed typed Value subclass: MintHTTP2
     timeout := MintHTTP1 timeoutOf: opts
     ip := MintHTTP1 resolve: host
     ip isError ifTrue: [^ip]
+    // `nodelay` here and in `connectTlsOn:`: control frames are small writes
+    // that the next request would otherwise queue behind (Nagle).
     sock := MintTcpSocket
       connect: ip value
       port: port
-      opts: #(#binary, {#packet, #raw}, {#active, false})
+      opts: #(#binary, {#packet, #raw}, {#active, false}, {#nodelay, true})
       timeout: timeout
     sock isError ifTrue: [^sock]
     (MintHTTP2
@@ -165,6 +167,7 @@ sealed typed Value subclass: MintHTTP2
       sock close
       ^check
     ]
+    (Erlang ssl) setopts: sock handle with: #({#nodelay, true})
     (MintHTTP2
       socket: sock
       transport: #tls
@@ -370,6 +373,8 @@ sealed typed Value subclass: MintHTTP2
       _ -> false
     ]
     overLimit ifTrue: [^Result error: #too_many_streams]
+    broken := (#(method, target) ++ headers) anySatisfy: [:each | MintHTTP1 hasLineBreak: each]
+    broken ifTrue: [^Result error: "CR or LF in the request line or a header"]
     sid := self nextId
     built := self encodeRequest: method target: target headers: headers
     built isError ifTrue: [^built]
@@ -380,13 +385,14 @@ sealed typed Value subclass: MintHTTP2
       endStream: (bodyBin size =:= 0)
       fragment: fragment
       maxFrame: conn peerMaxFrame
-    sent := conn sendBytes: wire
+    opened := (conn withNextId: sid + 2)
+      withStreams: (conn streams at: sid put: (conn newStream: bodyBin))
+    {live, data} := opened takePending: sid
+    // `HEADERS` and as much of the body as the windows allow go out in one
+    // write, for the same reason as `MintHTTP1 request:`.
+    sent := live sendBytes: (wire concat: data)
     sent isError ifTrue: [^sent]
-    live := (sent value withNextId: sid + 2)
-      withStreams: (sent value streams at: sid put: (sent value newStream: bodyBin))
-    flushed := live flushStream: sid
-    flushed isError ifTrue: [^flushed]
-    Result ok: {flushed value, sid}
+    Result ok: {sent value, sid}
 
   /// Send a `PING` carrying the 8-byte `payload` (keepalive / RTT):
   /// the server's acknowledgement arrives as a normal frame and is
@@ -487,38 +493,40 @@ sealed typed Value subclass: MintHTTP2
   /// closing the stream with `END_STREAM` when the last byte goes out.
   /// Answers `Result ok:` with the connection.
   flushStream: sid :: Integer -> Result(MintHTTP2, Object) =>
-    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^Result ok: self]
+    {conn, data} := self takePending: sid
+    data size =:= 0 ifTrue: [^Result ok: conn]
+    conn sendBytes: data
+
+  /// The frames `flushStream:` would send, without sending them: answers
+  /// `{conn, bytes}`, with the windows and pending body in `conn` already
+  /// charged for `bytes` (empty when nothing can go out).
+  takePending: sid :: Integer -> Tuple =>
+    nothing := {self, (Binary fromBytes: #())}
+    stream :: Dictionary(Symbol, Object) := self streams at: sid ifAbsent: [^nothing]
     reset :: Boolean := stream at: #reset
-    reset ifTrue: [^Result ok: self]
+    reset ifTrue: [^nothing]
     pending :: Binary := stream at: #pending
     pending size =:= 0 ifTrue: [
       sentFlag :: Boolean := stream at: #endStreamSent
-      sentFlag ifTrue: [^Result ok: self]
-      sent := self sendBytes: (MintH2Frame dataEnd: sid)
-      sent isError ifTrue: [^sent]
-      ^Result ok: (sent value withStream: sid put: (stream at: #endStreamSent put: true))
+      sentFlag ifTrue: [^nothing]
+      ended := self withStream: sid put: (stream at: #endStreamSent put: true)
+      ^{ended, (MintH2Frame dataEnd: sid)}
     ]
     sendWindow :: Integer := stream at: #sendWindow
     room := self connSendWindow
     sendWindow < room ifTrue: [room := sendWindow]
     self peerMaxFrame < room ifTrue: [room := self peerMaxFrame]
     pending size < room ifTrue: [room := pending size]
-    room <= 0 ifTrue: [^Result ok: self]
+    room <= 0 ifTrue: [^nothing]
     chunk := pending part: 0 size: room
-    sent := self sendBytes: (MintH2Frame datas: sid bytes: chunk maxFrame: self peerMaxFrame)
-    sent isError ifTrue: [^sent]
-    moved := sent value
+    bytes := MintH2Frame datas: sid bytes: chunk maxFrame: self peerMaxFrame
     rest := pending part: room size: (pending size - room)
     restEmpty := rest size =:= 0
+    restEmpty ifTrue: [bytes := bytes concat: (MintH2Frame dataEnd: sid)]
     updated := (stream at: #pending put: rest) at: #endStreamSent put: restEmpty
     updated := updated at: #sendWindow put: sendWindow - room
-    conn := (moved withConnSendWindow: moved connSendWindow - room) withStream: sid put: updated
-    restEmpty ifTrue: [
-      ended := conn sendBytes: (MintH2Frame dataEnd: sid)
-      ended isError ifTrue: [^ended]
-      ^Result ok: ended value
-    ]
-    Result ok: conn
+    conn := (self withConnSendWindow: self connSendWindow - room) withStream: sid put: updated
+    {conn, bytes}
 
   /// Send every pending body that fits (after a connection-level
   /// `WINDOW_UPDATE`).
