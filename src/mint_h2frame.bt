@@ -387,12 +387,15 @@ sealed typed Object subclass: MintH2Frame
   /// `END_STREAM` — the caller appends it by sending a final empty DATA
   /// or setting the flag through `dataEnd:`).
   class datas: sid :: Integer bytes: bytes :: Binary maxFrame: max :: Integer -> Binary =>
-    bytes size =:= 0 ifTrue: [^Binary fromBytes: #()]
-    first := bytes part: 0 size: (self chunkOf: bytes size max: max)
-    rest := bytes part: first size size: (bytes size - first size)
-    head := (self header: first size type: 0 flags: 0 streamId: sid) concat: first
-    rest size =:= 0 ifTrue: [^head]
-    head concat: (self datas: sid bytes: rest maxFrame: max)
+    parts :: List(Binary) := #()
+    rest := bytes
+    [rest size > 0] whileTrue: [
+      size := self chunkOf: rest size max: max
+      header := self header: size type: 0 flags: 0 streamId: sid
+      parts := parts ++ #(header, (rest part: 0 size: size))
+      rest := rest part: size size: (rest size - size)
+    ]
+    Binary fromIolist: parts
 
   /// A final empty DATA frame carrying `END_STREAM` on `sid`.
   class dataEnd: sid :: Integer -> Binary =>

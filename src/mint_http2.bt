@@ -490,7 +490,7 @@ sealed typed Value subclass: MintHTTP2
     self port =:= default ifTrue: [^host] ifFalse: [^host ++ ":" ++ self port printString]
 
   /// Send as much of the stream's pending body as the connection and
-  /// stream windows allow (capped at the peer's max frame size),
+  /// stream windows allow, in frames of at most the peer's max frame size,
   /// closing the stream with `END_STREAM` when the last byte goes out.
   /// Answers `Result ok:` with the connection.
   flushStream: sid :: Integer -> Result(MintHTTP2, Object) =>
@@ -516,7 +516,6 @@ sealed typed Value subclass: MintHTTP2
     sendWindow :: Integer := stream at: #sendWindow
     room := self connSendWindow
     sendWindow < room ifTrue: [room := sendWindow]
-    self peerMaxFrame < room ifTrue: [room := self peerMaxFrame]
     pending size < room ifTrue: [room := pending size]
     room <= 0 ifTrue: [^nothing]
     chunk := pending part: 0 size: room
@@ -630,7 +629,10 @@ sealed typed Value subclass: MintHTTP2
     ]
     acked := applied value sendBytes: MintH2Frame settingsAck
     acked isError ifTrue: [^{#error, acked error}]
-    {#continue, acked value}
+    // A wider `initial_window_size` can let a stalled body go on.
+    flushed := acked value flushAll
+    flushed isError ifTrue: [^{#error, flushed error}]
+    {#continue, flushed value}
 
   /// Apply a peer `SETTINGS` payload: `initial_window_size` re-scales
   /// open streams' send windows, `header_table_size` resizes the HPACK
