@@ -82,7 +82,8 @@ sealed typed Object subclass: MintH2Frame
   // ===== Parsing =====
 
   /// Parse one frame from the head of `buffer`: `{#ok, frame, rest}`,
-  /// `#more`, `{#error, message}` or `{#frameSizeError, message}`. `max`
+  /// `#more`, `{#error, message}`, `{#frameSizeError, message}` or
+  /// `{#flowControlError, message}`. `max`
   /// caps the accepted payload size (the client's advertised
   /// `max_frame_size`).
   class parse: buffer :: Binary maxFrame: max :: Integer -> Tuple | Symbol =>
@@ -125,8 +126,8 @@ sealed typed Object subclass: MintH2Frame
     {#ok, framed at: 2, tail}
 
   /// Dispatch a fully-buffered payload on its type, answering
-  /// `{#ok, frame}`, `{#error, message}`, `{#frameSizeError, message}`
-  /// or `{#streamError, sid, message}`.
+  /// `{#ok, frame}`, `{#error, message}`, `{#frameSizeError, message}`,
+  /// `{#flowControlError, message}` or `{#streamError, sid, message}`.
   class dispatch: type :: Integer
       flags: flags :: Integer
       sid: sid :: Integer
@@ -257,13 +258,14 @@ sealed typed Object subclass: MintH2Frame
     id match: [
       1 -> self settingsParams: rest acc: (acc at: #header_table_size put: value);
       2 ->
-        (value =:= 0 or: [value =:= 1])
+        // A server may only send 0 (RFC 9113 §6.5.2).
+        value =:= 0
           ifTrue: [self settingsParams: rest acc: acc]
           ifFalse: [{#error, "Invalid enable_push value"}];
       3 -> self settingsParams: rest acc: (acc at: #max_concurrent_streams put: value);
       4 ->
         value > 2147483647
-          ifTrue: [{#error, "Invalid window_size"}]
+          ifTrue: [{#flowControlError, "Invalid window_size"}]
           ifFalse: [self settingsParams: rest acc: (acc at: #initial_window_size put: value)];
       5 ->
         (value < 16384 or: [value > 16777215])

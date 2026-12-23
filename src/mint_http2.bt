@@ -233,7 +233,7 @@ sealed typed Value subclass: MintHTTP2
     applied := self applyPeerSettings: params
     applied isError ifTrue: [
       reason :: String := applied error
-      ^self die: reason code: MintH2Frame protocolError
+      ^self die: reason code: MintH2Frame flowControlError
     ]
     acked := applied value sendBytes: MintH2Frame settingsAck
     acked isError ifTrue: [^acked]
@@ -267,6 +267,7 @@ sealed typed Value subclass: MintHTTP2
       #more -> self needMoreFor: ms;
       {#error, reason} -> self die: reason code: MintH2Frame protocolError;
       {#frameSizeError, reason} -> self die: reason code: MintH2Frame frameSizeError;
+      {#flowControlError, reason} -> self die: reason code: MintH2Frame flowControlError;
       {#streamError, sid, _reason, rest} -> (self withBuffer: rest) resetFor: sid ms: ms;
       {#ok, frame, rest} -> Result ok: {(self withBuffer: rest), frame}
     ]
@@ -617,14 +618,14 @@ sealed typed Value subclass: MintHTTP2
     tag =:= #rstStream ifTrue: [^self handleReset: frame for: ref]
     {#continue, self}
 
-  /// Apply peer settings (acknowledging them); invalid values kill the
-  /// connection with a protocol error.
+  /// Apply peer settings (acknowledging them); a window pushed past
+  /// 2^31 - 1 kills the connection with a flow control error.
   handleSettings: frame :: Tuple -> Tuple =>
     params :: Dictionary(Symbol, Object) := frame at: 2
     applied := self applyPeerSettings: params
     applied isError ifTrue: [
       reason :: String := applied error
-      died := self die: reason code: MintH2Frame protocolError
+      died := self die: reason code: MintH2Frame flowControlError
       ^{#error, died error}
     ]
     acked := applied value sendBytes: MintH2Frame settingsAck

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `MintHTTP2`: a server that sends `SETTINGS_ENABLE_PUSH` 1 is now refused with `PROTOCOL_ERROR`, and a window over 2^31 - 1 set by `SETTINGS` closes the connection with `FLOW_CONTROL_ERROR` rather than `PROTOCOL_ERROR` (RFC 9113 §6.5.2, §6.9.2).
 - `MintHTTP2`: a request body over 16 KiB could stall until the request timed out (against Cowboy, 32,769 bytes was enough on a connection already in use). Only one `DATA` frame went out before the client waited for a `WINDOW_UPDATE`, which a server need not send while most of the window is unused. The body now goes as far as both flow-control windows allow, and a `SETTINGS` change that widens them resumes it.
 - A request now reaches the socket in one write. `MintHTTP1` wrote each header line separately, and `MintHTTP2` wrote `HEADERS`, `DATA` and `END_STREAM` separately, so Nagle's algorithm and the peer's delayed acknowledgement could stall a request for about 44 ms (measured on Linux: every HTTP/1 request on a kept-alive connection, and some HTTP/2 requests with a body). Every release since 0.1.0 wrote this way.
   A request body over 16 KiB is still sent by `MintHTTP1` as a second write, without copying it.
