@@ -154,6 +154,11 @@ TestCase subclass: MintH2FrameTest
 
   /// The `{#frameSizeError, message}` of a parse that must fail with
   /// FRAME_SIZE_ERROR (a connection error).
+  flowErrorOf: wire =>
+    {tag, message} := MintH2Frame parse: wire maxFrame: 16384
+    self assert: tag equals: #flowControlError
+    message
+
   sizeErrorOf: wire =>
     result := self parse: wire
     self assert: (result at: 1) equals: #frameSizeError
@@ -388,8 +393,12 @@ TestCase subclass: MintH2FrameTest
       )
       equals: "Invalid enable_push value"
     self
-      assert: (self
-        errorOf: (self frame: 4 flags: 0 sid: 0 payload: (Binary fromBytes: #(0, 4, 128, 0, 0, 0)))
+      assert: (self flowErrorOf: (self
+        frame: 4
+        flags: 0
+        sid: 0
+        payload: (Binary fromBytes: #(0, 4, 128, 0, 0, 0))
+      )
       )
       equals: "Invalid window_size"
     self

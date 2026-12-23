@@ -1,0 +1,72 @@
+// Copyright 2026 mint authors
+// SPDX-License-Identifier: Apache-2.0
+
+/// `SETTINGS` values a client must refuse, and the error code each takes
+/// (RFC 9113 §6.5.2, §6.9.2). A scripted socket plays the server.
+TestCase subclass: MintHTTP2SettingsTest
+
+  protocolErrorCode => 1
+
+  flowControlErrorCode => 3
+
+  connectionOn: sock :: MintScriptedSocket script: frames =>
+    sock script: frames
+    (MintHTTP2 new: #{
+      #socket => sock,
+      #host => "example.test",
+      #encodeTable => (HPACK newTable: 4096),
+      #decodeTable => (HPACK newTable: 4096)
+    }
+    ) open: 1000
+
+  /// The error code of the `GOAWAY` in `bytes`, or nil.
+  goawayIn: bytes :: Binary =>
+    bytes match: [
+      <<8:24, 7:8, _flags:8, _sid:32, _last:32, code:32, _rest/binary>> -> code;
+      <<length:24, _type:8, _flags:8, _sid:32, _payload:length/binary, rest/binary>> ->
+        self goawayIn: rest;
+      _ -> nil
+    ]
+
+  goawaySentOn: sock :: MintScriptedSocket =>
+    sock writes inject: nil into: [:code :write | code ifNil: [self goawayIn: write]]
+
+  /// The code of the `GOAWAY` that answers a server whose first frame is
+  /// `SETTINGS` with `params`.
+  codeForFirstSettings: params =>
+    sock := MintScriptedSocket spawn
+    [
+      self assert: (self connectionOn: sock script: #(MintH2Frame settings: params)) isError
+      self goawaySentOn: sock
+    ] ensure: [sock stop]
+
+  testEnablePushFromAServerIsAProtocolError =>
+    self assert: (self codeForFirstSettings: #{#enable_push => 1}) equals: self protocolErrorCode
+
+  testMaxFrameSizeOutOfRangeIsAProtocolError =>
+    self
+      assert: (self codeForFirstSettings: #{#max_frame_size => 0})
+      equals: self protocolErrorCode
+    self
+      assert: (self codeForFirstSettings: #{#max_frame_size => 16777216})
+      equals: self protocolErrorCode
+
+  testInitialWindowSizeTooLargeIsAFlowControlError =>
+    self
+      assert: (self codeForFirstSettings: #{#initial_window_size => 2147483648})
+      equals: self flowControlErrorCode
+
+  /// §6.9.2: a new initial window that lifts an open stream's window past
+  /// 2^31 - 1.
+  testInitialWindowSizeThatOverflowsAStreamIsAFlowControlError =>
+    sock := MintScriptedSocket spawn
+    [
+      conn := (self connectionOn: sock script: #(MintH2Frame emptySettings)) unwrap
+      {open, ref} := (conn request: "GET" target: "/" headers: #() body: "") unwrap
+      sock script: #(
+        (MintH2Frame windowUpdate: ref increment: 1000),
+        (MintH2Frame settings: #{#initial_window_size => 2147483647})
+      )
+      self assert: (open stream: ref timeout: 1000) isError
+      self assert: (self goawaySentOn: sock) equals: self flowControlErrorCode
+    ] ensure: [sock stop]
