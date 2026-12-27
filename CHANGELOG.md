@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `MintH2Frame parse:maxFrame:` is now declared to answer `Tuple | #more` rather than `Tuple | Symbol`, `#more` being the only symbol it answers. A newer compiler (0.11.0 nightly) no longer warns when a caller reads the tuple after ruling `#more` out. No behaviour change.
+
 ## 0.2.4
 
 Patch release. Requests on a kept-alive connection no longer wait about 44 ms, and HTTP/2 uploads over 16 KiB no longer stall.
