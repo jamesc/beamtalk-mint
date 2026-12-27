@@ -86,7 +86,7 @@ sealed typed Object subclass: MintH2Frame
   /// `{#flowControlError, message}`. `max`
   /// caps the accepted payload size (the client's advertised
   /// `max_frame_size`).
-  class parse: buffer :: Binary maxFrame: max :: Integer -> Tuple | Symbol =>
+  class parse: buffer :: Binary maxFrame: max :: Integer -> Tuple | #more =>
     (buffer size < 9) ifTrue: [^#more]
     buffer match: [
       <<length:24, type:8, flags:8, _reserved:1, sid:31, rest/binary>> ->
@@ -103,7 +103,7 @@ sealed typed Object subclass: MintH2Frame
       length: length :: Integer
       type: type :: Integer
       flags: flags :: Integer
-      sid: sid :: Integer -> Tuple | Symbol =>
+      sid: sid :: Integer -> Tuple | #more =>
     rest match: [
       <<payload:length/binary, tail/binary>> ->
         self framed: type flags: flags sid: sid payload: payload tail: tail;
