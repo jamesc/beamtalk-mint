@@ -45,7 +45,7 @@
 /// RFC 9113 §4.2 allows a stream error for an oversize frame that cannot
 /// alter connection state (e.g. DATA); that would mean discarding the
 /// payload, so every oversize frame is a connection error here.
-sealed typed Object subclass: MintH2Frame
+internal sealed typed Object subclass: MintH2Frame
 
   // ===== Constants =====
 
