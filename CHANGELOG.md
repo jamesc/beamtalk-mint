@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `MintH2Frame parse:maxFrame:` is now declared to answer `Tuple | #more` rather than `Tuple | Symbol`, `#more` being the only symbol it answers. A newer compiler (0.11.0 nightly) no longer warns when a caller reads the tuple after ruling `#more` out. No behaviour change.
+- `MintH2Frame`, the HTTP/2 frame codec behind `MintHTTP2`, is now `internal`: the compiler refuses its name in another package (E0401). The next release therefore needs a new series, 0.3.0 (BT-7390).
 
 ## 0.2.4
 
